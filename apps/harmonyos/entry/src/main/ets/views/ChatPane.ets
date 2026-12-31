@@ -273,12 +273,16 @@ export struct ChatPane {
         .onChange((value: string) => {
           this.vm.model = value;
         })
-      TextInput({ text: this.vm.apiKey, placeholder: 'API key (stored in HUKS)' })
+      Text(this.vm.keyStored ? 'A key is saved on this device. Leave the field blank to keep it.' : 'No key saved yet.')
+        .fontSize(12)
+        .fontColor($r('app.color.text_secondary'))
+        .margin({ top: 8 })
+      TextInput({ text: this.vm.apiKeyDraft, placeholder: this.vm.keyStored ? 'Leave blank to keep the saved key' : 'API key (stored in HUKS)' })
         .type(InputType.Password)
         .width('100%')
         .margin({ top: 8 })
         .onChange((value: string) => {
-          this.vm.apiKey = value;
+          this.vm.apiKeyDraft = value;
         })
       Row() {
         Button('x-api-key')
@@ -310,7 +314,16 @@ export struct ChatPane {
         .onClick(() => {
           this.vm.saveSettings();
         })
-      Text('Saving recreates the engine. Sessions stay in the append-only store. The API key is encrypted with a HUKS AES-GCM key and is not written into session events.')
+      if (this.vm.keyStored) {
+        Button('Clear saved key')
+          .height(32)
+          .margin({ top: 8 })
+          .backgroundColor($r('app.color.text_secondary'))
+          .onClick(() => {
+            this.vm.clearStoredKey();
+          })
+      }
+      Text('Saving recreates the engine. Address, model, and the encrypted key stay in app files across restarts. Sessions stay in the append-only store.')
         .fontSize(12)
         .fontColor($r('app.color.text_secondary'))
         .margin({ top: 12 })

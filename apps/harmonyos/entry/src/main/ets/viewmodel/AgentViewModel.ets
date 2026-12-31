@@ -52,6 +52,8 @@ export class AgentViewModel {
   @Track model: string = 'claude-sonnet-4-5';
   @Track authMode: string = 'x_api_key';
   @Track apiKey: string = '';
+  @Track apiKeyDraft: string = '';
+  @Track keyStored: boolean = false;
   @Track thinking: boolean = true;
   @Track hitlVisible: boolean = false;
   @Track hitlSummary: string = '';
@@ -93,7 +95,20 @@ export class AgentViewModel {
     }
     const settings = this.currentSettings();
     try {
-      await this.store.save(settings);
+      const typed = this.apiKeyDraft.trim();
+      const keepStoredKey = typed.length === 0 && this.keyStored;
+      if (typed.length > 0) {
+        settings.apiKey = typed;
+      }
+      await this.store.save(settings, keepStoredKey);
+      if (typed.length > 0) {
+        this.apiKey = typed;
+        this.keyStored = true;
+      } else if (!keepStoredKey) {
+        this.apiKey = '';
+        this.keyStored = false;
+      }
+      this.apiKeyDraft = '';
       this.openEngine();
       this.showSettings = false;
       this.status = 'settings saved, engine restarted';
@@ -290,12 +305,23 @@ export class AgentViewModel {
     return settings;
   }
 
+  clearStoredKey(): void {
+    this.apiKey = '';
+    this.apiKeyDraft = '';
+    this.keyStored = false;
+  }
+
   private applySettings(settings: ProviderSettings): void {
     this.baseUrl = settings.baseUrl;
     this.model = settings.model;
     this.authMode = settings.authMode;
     this.thinking = settings.enableThinking;
     this.apiKey = settings.apiKey;
+    this.keyStored = settings.keyStored || settings.apiKey.length > 0;
+    this.apiKeyDraft = '';
+    if (settings.keyStored && settings.apiKey.length === 0) {
+      this.status = 'saved key could not be unlocked; enter it again';
+    }
   }
 
   private providerOrNull(): ProviderJson | null {

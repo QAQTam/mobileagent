@@ -1,10 +1,12 @@
 import { common } from '@kit.AbilityKit';
 import { preferences } from '@kit.ArkData';
 import { util } from '@kit.ArkTS';
+import { fileIo } from '@kit.CoreFileKit';
 import { cryptoFramework } from '@kit.CryptoArchitectureKit';
 import { huks } from '@kit.UniversalKeystoreKit';
 
 const PREF_NAME = 'mobileagent';
+const FILE_NAME = 'provider.json';
 const KEY_ALIAS = 'mobileagent_api_key_aes';
 const AEAD_TAG_LEN = 16;
 
@@ -14,6 +16,7 @@ export class ProviderSettings {
   authMode: string = 'x_api_key';
   enableThinking: boolean = true;
   apiKey: string = '';
+  keyStored: boolean = false;
 }
 
 class SealedKey {
@@ -29,35 +32,170 @@ export class SecureStore {
   }
 
   async load(): Promise<ProviderSettings> {
-    const settings = new ProviderSettings();
-    const pref = await preferences.getPreferences(this.context, PREF_NAME);
-    settings.baseUrl = readString(await pref.get('base_url', settings.baseUrl), settings.baseUrl);
-    settings.model = readString(await pref.get('model', settings.model), settings.model);
-    settings.authMode = readString(await pref.get('auth_mode', settings.authMode), settings.authMode);
-    settings.enableThinking = readString(await pref.get('enable_thinking', 'true'), 'true') !== 'false';
-    const iv = readString(await pref.get('api_key_iv', ''), '');
-    const cipher = readString(await pref.get('api_key_cipher', ''), '');
-    if (iv.length > 0 && cipher.length > 0) {
-      settings.apiKey = await decryptKey(iv, cipher);
+    const stored = readStored(this.filePath()) ?? await this.readPreferences();
+    const settings = stored.toSettings();
+    if (stored.api_key_iv.length > 0 && stored.api_key_cipher.length > 0) {
+      settings.keyStored = true;
+      try {
+        settings.apiKey = await decryptKey(stored.api_key_iv, stored.api_key_cipher);
+      } catch (_err) {
+        settings.apiKey = '';
+      }
+    }
+    if (!fileExists(this.filePath())) {
+      this.writeStored(stored);
     }
     return settings;
   }
 
-  async save(settings: ProviderSettings): Promise<void> {
+  async save(settings: ProviderSettings, keepStoredKey: boolean): Promise<void> {
+    const stored = new StoredProvider();
+    stored.base_url = settings.baseUrl;
+    stored.model = settings.model;
+    stored.auth_mode = settings.authMode;
+    stored.enable_thinking = settings.enableThinking;
+    if (settings.apiKey.length > 0) {
+      const sealed = await encryptKey(settings.apiKey);
+      stored.api_key_iv = sealed.iv;
+      stored.api_key_cipher = sealed.cipher;
+    } else if (keepStoredKey) {
+      const previous = readStored(this.filePath());
+      if (previous !== undefined) {
+        stored.api_key_iv = previous.api_key_iv;
+        stored.api_key_cipher = previous.api_key_cipher;
+      }
+    }
+    this.writeStored(stored);
+    await this.writePreferences(stored);
+  }
+
+  private filePath(): string {
+    return `${this.context.filesDir}/${FILE_NAME}`;
+  }
+
+  private writeStored(stored: StoredProvider): void {
+    const path = this.filePath();
+    const tmp = `${path}.tmp`;
+    const text = JSON.stringify(stored.toJson());
+    const file = fileIo.openSync(tmp, fileIo.OpenMode.CREATE | fileIo.OpenMode.TRUNC | fileIo.OpenMode.WRITE_ONLY);
+    fileIo.writeSync(file.fd, text);
+    fileIo.closeSync(file);
+    if (fileExists(path)) {
+      fileIo.unlinkSync(path);
+    }
+    fileIo.renameSync(tmp, path);
+  }
+
+  private async readPreferences(): Promise<StoredProvider> {
+    const stored = new StoredProvider();
     const pref = await preferences.getPreferences(this.context, PREF_NAME);
-    await pref.put('base_url', settings.baseUrl);
-    await pref.put('model', settings.model);
-    await pref.put('auth_mode', settings.authMode);
-    await pref.put('enable_thinking', settings.enableThinking ? 'true' : 'false');
-    if (settings.apiKey.length === 0) {
+    stored.base_url = readString(await pref.get('base_url', stored.base_url), stored.base_url);
+    stored.model = readString(await pref.get('model', stored.model), stored.model);
+    stored.auth_mode = readString(await pref.get('auth_mode', stored.auth_mode), stored.auth_mode);
+    stored.enable_thinking = readString(await pref.get('enable_thinking', 'true'), 'true') !== 'false';
+    stored.api_key_iv = readString(await pref.get('api_key_iv', ''), '');
+    stored.api_key_cipher = readString(await pref.get('api_key_cipher', ''), '');
+    return stored;
+  }
+
+  private async writePreferences(stored: StoredProvider): Promise<void> {
+    const pref = await preferences.getPreferences(this.context, PREF_NAME);
+    await pref.put('base_url', stored.base_url);
+    await pref.put('model', stored.model);
+    await pref.put('auth_mode', stored.auth_mode);
+    await pref.put('enable_thinking', stored.enable_thinking ? 'true' : 'false');
+    if (stored.api_key_iv.length === 0 || stored.api_key_cipher.length === 0) {
       await pref.delete('api_key_iv');
       await pref.delete('api_key_cipher');
     } else {
-      const sealed = await encryptKey(settings.apiKey);
-      await pref.put('api_key_iv', sealed.iv);
-      await pref.put('api_key_cipher', sealed.cipher);
+      await pref.put('api_key_iv', stored.api_key_iv);
+      await pref.put('api_key_cipher', stored.api_key_cipher);
     }
     await pref.flush();
+  }
+}
+
+class StoredProvider {
+  base_url: string = 'https://api.anthropic.com';
+  model: string = 'claude-sonnet-4-5';
+  auth_mode: string = 'x_api_key';
+  enable_thinking: boolean = true;
+  api_key_iv: string = '';
+  api_key_cipher: string = '';
+
+  toSettings(): ProviderSettings {
+    const settings = new ProviderSettings();
+    settings.baseUrl = this.base_url;
+    settings.model = this.model;
+    settings.authMode = this.auth_mode;
+    settings.enableThinking = this.enable_thinking;
+    return settings;
+  }
+
+  toJson(): ProviderFile {
+    const json = new ProviderFile();
+    json.base_url = this.base_url;
+    json.model = this.model;
+    json.auth_mode = this.auth_mode;
+    json.enable_thinking = this.enable_thinking;
+    json.api_key_iv = this.api_key_iv;
+    json.api_key_cipher = this.api_key_cipher;
+    return json;
+  }
+}
+
+class ProviderFile {
+  base_url: string = '';
+  model: string = '';
+  auth_mode: string = '';
+  enable_thinking: boolean = true;
+  api_key_iv: string = '';
+  api_key_cipher: string = '';
+}
+
+function readStored(path: string): StoredProvider | undefined {
+  const text = readTextFile(path);
+  if (text === undefined || text.length === 0) {
+    return undefined;
+  }
+  const parsed = JSON.parse(text) as ProviderFile;
+  const stored = new StoredProvider();
+  if (parsed.base_url !== undefined && parsed.base_url.length > 0) {
+    stored.base_url = parsed.base_url;
+  }
+  if (parsed.model !== undefined && parsed.model.length > 0) {
+    stored.model = parsed.model;
+  }
+  if (parsed.auth_mode !== undefined && parsed.auth_mode.length > 0) {
+    stored.auth_mode = parsed.auth_mode;
+  }
+  if (parsed.enable_thinking !== undefined) {
+    stored.enable_thinking = parsed.enable_thinking;
+  }
+  stored.api_key_iv = parsed.api_key_iv ?? '';
+  stored.api_key_cipher = parsed.api_key_cipher ?? '';
+  return stored;
+}
+
+function readTextFile(path: string): string | undefined {
+  try {
+    const file = fileIo.openSync(path, fileIo.OpenMode.READ_ONLY);
+    const stat = fileIo.statSync(path);
+    const buf = new ArrayBuffer(stat.size);
+    fileIo.readSync(file.fd, buf);
+    fileIo.closeSync(file);
+    return new util.TextDecoder().decodeToString(new Uint8Array(buf));
+  } catch (_err) {
+    return undefined;
+  }
+}
+
+function fileExists(path: string): boolean {
+  try {
+    fileIo.statSync(path);
+    return true;
+  } catch (_err) {
+    return false;
   }
 }
 
