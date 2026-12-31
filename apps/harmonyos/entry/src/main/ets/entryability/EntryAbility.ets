@@ -15,10 +15,26 @@
 
 import { AbilityConstant, ConfigurationConstant, UIAbility, Want } from '@kit.AbilityKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
-import { window } from '@kit.ArkUI';
+import { font, window } from '@kit.ArkUI';
 import { WindowBreakpoint } from '../common/WindowBreakpoint';
+import { FONT_FAMILY_CODE, FONT_FAMILY_TEXT } from '../common/Fonts';
 
 const DOMAIN = 0x0000;
+
+function registerEmbeddedFonts(): void {
+  const families: font.FontOptions[] = [
+    { familyName: FONT_FAMILY_TEXT, familySrc: $rawfile('fonts/GoogleSans.ttf') },
+    { familyName: FONT_FAMILY_CODE, familySrc: $rawfile('fonts/GoogleSansCode.ttf') },
+  ];
+  for (const item of families) {
+    try {
+      font.registerFont(item);
+    } catch (err) {
+      hilog.error(DOMAIN, 'testTag', 'Failed to register font %{public}s: %{public}s',
+        item.familyName as string, JSON.stringify(err));
+    }
+  }
+}
 
 export default class EntryAbility extends UIAbility {
   onCreate(want: Want, launchParam: AbilityConstant.LaunchParam): void {
@@ -27,6 +43,7 @@ export default class EntryAbility extends UIAbility {
     } catch (err) {
       hilog.error(DOMAIN, 'testTag', 'Failed to set colorMode. Cause: %{public}s', JSON.stringify(err));
     }
+    registerEmbeddedFonts();
     hilog.info(DOMAIN, 'testTag', '%{public}s', 'Ability onCreate');
   }
 

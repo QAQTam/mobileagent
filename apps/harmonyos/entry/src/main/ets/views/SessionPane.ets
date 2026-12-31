@@ -1,4 +1,5 @@
 import { AgentViewModel, SessionRow } from '../viewmodel/AgentViewModel';
+import { APP_FONT } from '../common/Fonts';
 
 @Component
 export struct SessionPane {
@@ -9,12 +10,14 @@ export struct SessionPane {
       Row() {
         Text('Sessions')
           .fontSize(20)
+          .fontFamily(APP_FONT)
           .fontWeight(FontWeight.Medium)
           .fontColor($r('app.color.text_primary'))
           .layoutWeight(1)
         Button('New')
           .height(32)
           .fontSize(14)
+          .fontFamily(APP_FONT)
           .backgroundColor($r('app.color.accent'))
           .onClick(() => {
             this.vm.createSession();
@@ -29,11 +32,13 @@ export struct SessionPane {
             Column() {
               Text(item.title)
                 .fontSize(16)
+                .fontFamily(APP_FONT)
                 .fontColor($r('app.color.text_primary'))
                 .maxLines(1)
                 .textOverflow({ overflow: TextOverflow.Ellipsis })
               Text(item.state)
                 .fontSize(12)
+                .fontFamily(APP_FONT)
                 .fontColor($r('app.color.text_secondary'))
                 .margin({ top: 4 })
             }
@@ -57,12 +62,14 @@ export struct SessionPane {
       Column() {
         Text(this.vm.status)
           .fontSize(12)
+          .fontFamily(APP_FONT)
           .fontColor($r('app.color.text_secondary'))
           .width('100%')
         Button('Settings')
           .width('100%')
           .height(36)
           .fontSize(14)
+          .fontFamily(APP_FONT)
           .margin({ top: 8 })
           .backgroundColor($r('app.color.accent'))
           .onClick(() => {

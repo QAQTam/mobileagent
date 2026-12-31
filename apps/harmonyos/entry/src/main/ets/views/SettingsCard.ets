@@ -1,4 +1,5 @@
 import { AgentViewModel } from '../viewmodel/AgentViewModel';
+import { APP_FONT } from '../common/Fonts';
 
 @Component
 export struct SettingsCard {
@@ -9,12 +10,14 @@ export struct SettingsCard {
       Row() {
         Text('Provider')
           .fontSize(20)
+          .fontFamily(APP_FONT)
           .fontWeight(FontWeight.Medium)
           .fontColor($r('app.color.text_primary'))
           .layoutWeight(1)
         Button('Close')
           .height(32)
           .fontSize(14)
+          .fontFamily(APP_FONT)
           .flexShrink(0)
           .backgroundColor($r('app.color.text_secondary'))
           .onClick(() => {
@@ -39,6 +42,7 @@ export struct SettingsCard {
             })
           Text(this.vm.keyStored ? 'A key is saved on this device. Leave the field blank to keep it.' : 'No key saved yet.')
             .fontSize(12)
+            .fontFamily(APP_FONT)
             .fontColor($r('app.color.text_secondary'))
             .width('100%')
             .margin({ top: 8 })
@@ -91,6 +95,7 @@ export struct SettingsCard {
           }
           Text('Saving recreates the engine. Address, model, and the encrypted key stay in app files across restarts. Sessions stay in the append-only store.')
             .fontSize(12)
+            .fontFamily(APP_FONT)
             .fontColor($r('app.color.text_secondary'))
             .width('100%')
             .margin({ top: 12, bottom: 8 })

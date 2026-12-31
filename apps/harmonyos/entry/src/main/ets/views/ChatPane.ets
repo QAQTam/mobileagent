@@ -2,6 +2,7 @@ import { textChunks } from '../utils/TextChunks';
 import { AgentViewModel, ChatLine } from '../viewmodel/AgentViewModel';
 import { AgentMarkdown } from './AgentMarkdown';
 import { EMarkdownMode, ETypingMode, MarkdownController, BaseEngine } from 'fluid-markdown';
+import { APP_FONT, CODE_FONT } from '../common/Fonts';
 
 @Component
 export struct ChatPane {
@@ -33,6 +34,7 @@ export struct ChatPane {
     Column() {
       Text(this.sessionTitle())
         .fontSize(20)
+        .fontFamily(APP_FONT)
         .fontWeight(FontWeight.Medium)
         .fontColor($r('app.color.text_primary'))
         .width('100%')
@@ -40,6 +42,7 @@ export struct ChatPane {
         .textOverflow({ overflow: TextOverflow.Ellipsis })
       Text(this.vm.usageText.length > 0 ? this.vm.usageText : 'MobileAgent')
         .fontSize(12)
+        .fontFamily(APP_FONT)
         .fontColor($r('app.color.text_secondary'))
         .width('100%')
         .maxLines(1)
@@ -48,6 +51,7 @@ export struct ChatPane {
       Button('Cancel')
         .height(32)
         .fontSize(14)
+        .fontFamily(APP_FONT)
         .margin({ top: 12 })
         .backgroundColor($r('app.color.text_secondary'))
         .onClick(() => {
@@ -98,6 +102,7 @@ export struct ChatPane {
     Column() {
       Text('You')
         .fontSize(12)
+        .fontFamily(APP_FONT)
         .fontColor($r('app.color.accent'))
       this.wrappedText(text, 15, $r('app.color.text_primary'))
     }
@@ -121,6 +126,7 @@ export struct ChatPane {
     Column() {
       Text('Thinking')
         .fontSize(12)
+        .fontFamily(APP_FONT)
         .fontColor($r('app.color.text_secondary'))
       this.wrappedText(text, 13, $r('app.color.text_secondary'))
     }
@@ -135,6 +141,7 @@ export struct ChatPane {
       ForEach(textChunks(text), (part: string, index: number) => {
         Text(part)
           .fontSize(size)
+          .fontFamily(APP_FONT)
           .fontColor(color)
           .width('100%')
           .wordBreak(WordBreak.BREAK_ALL)
@@ -150,6 +157,7 @@ export struct ChatPane {
   toolSummaryLine(text: string, error: boolean) {
     Text(error ? `${text}  failed` : text)
       .fontSize(13)
+      .fontFamily(APP_FONT)
       .fontColor(error ? $r('app.color.danger') : $r('app.color.text_secondary'))
       .width('100%')
       .wordBreak(WordBreak.BREAK_ALL)
@@ -161,6 +169,7 @@ export struct ChatPane {
   systemLine(text: string) {
     Text(text)
       .fontSize(12)
+      .fontFamily(APP_FONT)
       .fontColor($r('app.color.text_secondary'))
       .width('100%')
       .textAlign(TextAlign.Center)
@@ -188,9 +197,11 @@ export struct ChatPane {
     Column() {
       Text(`Approval · ${this.vm.hitlRisk}`)
         .fontSize(13)
+        .fontFamily(APP_FONT)
         .fontColor($r('app.color.danger'))
       Text(this.vm.hitlSummary)
         .fontSize(14)
+        .fontFamily(APP_FONT)
         .fontColor($r('app.color.text_primary'))
         .width('100%')
         .margin({ top: 6 })
@@ -226,9 +237,11 @@ export struct ChatPane {
     Column() {
       Text('Device action')
         .fontSize(13)
+        .fontFamily(APP_FONT)
         .fontColor($r('app.color.text_secondary'))
       Text(this.vm.toolSummary)
         .fontSize(13)
+        .fontFamily(APP_FONT)
         .fontColor($r('app.color.text_primary'))
         .width('100%')
         .margin({ top: 6 })
@@ -261,6 +274,7 @@ export struct ChatPane {
         .constraintSize({ maxHeight: 112 })
         .wordBreak(WordBreak.BREAK_ALL)
         .fontSize(15)
+        .fontFamily(APP_FONT)
         .backgroundColor($r('app.color.card_background'))
         .onChange((value: string) => {
           this.vm.draft = value;
@@ -305,9 +319,11 @@ struct StreamingTurn {
         Column() {
           Text('Thinking')
             .fontSize(12)
+            .fontFamily(APP_FONT)
             .fontColor($r('app.color.text_secondary'))
           Text(this.vm.liveThinking)
             .fontSize(13)
+            .fontFamily(APP_FONT)
             .fontColor($r('app.color.text_secondary'))
             .width('100%')
             .margin({ top: 4 })
