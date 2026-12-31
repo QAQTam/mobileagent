@@ -129,18 +129,20 @@ interface AssistantPayload {
   content?: ContentBlockJson[];
 }
 
-interface ToolContentJson {
-  text?: string;
-}
-
 interface ToolPayload {
   tool_name?: string;
   is_error?: boolean;
-  content?: ToolContentJson[];
 }
 
 interface CompactionPayload {
   summary?: string;
+}
+
+interface ToolInputJson {
+  command?: string;
+  path?: string;
+  query?: string;
+  action?: string;
 }
 
 export class ChatPiece {
@@ -159,23 +161,16 @@ function makePiece(role: string, label: string, text: string, error: boolean): C
   return piece;
 }
 
-function toolResultText(tool: ToolPayload): string {
-  const content = tool.content;
-  if (content === undefined) {
-    return '';
+function toolSummary(name: string, input: object | undefined): string {
+  if (input === undefined) {
+    return name;
   }
-  let text = '';
-  for (let i = 0; i < content.length; i++) {
-    const item = content[i].text;
-    if (item === undefined || item.length === 0) {
-      continue;
-    }
-    if (text.length > 0) {
-      text += '\n';
-    }
-    text += item;
+  const fields = input as ToolInputJson;
+  const detail = fields.command ?? fields.path ?? fields.query ?? fields.action ?? '';
+  if (detail.length === 0) {
+    return name;
   }
-  return text;
+  return `${name}  ${detail}`;
 }
 
 export function expandEvent(kind: string, payload: object): ChatPiece[] {
@@ -201,11 +196,7 @@ export function expandEvent(kind: string, payload: object): ChatPiece[] {
       } else if (block.type === 'text' && block.text !== undefined && block.text.trim().length > 0) {
         pieces.push(makePiece('assistant', 'Assistant', block.text, false));
       } else if (block.type === 'tool_use' && block.name !== undefined) {
-        let body = block.name;
-        if (block.input !== undefined) {
-          body = `${block.name}\n${JSON.stringify(block.input)}`;
-        }
-        pieces.push(makePiece('tool_call', 'Tool call', body, false));
+        pieces.push(makePiece('tool_call', 'Tool call', toolSummary(block.name, block.input), false));
       }
     }
     return pieces;
@@ -214,9 +205,7 @@ export function expandEvent(kind: string, payload: object): ChatPiece[] {
     const tool = payload as ToolPayload;
     const name = tool.tool_name ?? 'tool';
     const failed = tool.is_error === true;
-    const detail = toolResultText(tool);
-    const text = detail.length > 0 ? detail : (failed ? 'failed' : 'ok');
-    pieces.push(makePiece('tool_result', failed ? `Tool result · ${name} failed` : `Tool result · ${name}`, text, failed));
+    pieces.push(makePiece('tool_result', name, '', failed));
     return pieces;
   }
   if (kind === 'compaction_epoch') {

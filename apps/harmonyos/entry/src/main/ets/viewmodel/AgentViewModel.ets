@@ -324,6 +324,23 @@ function appendLines(lines: ChatLine[], event: EventJson): void {
   const pieces = expandEvent(event.kind, event.payload);
   for (let i = 0; i < pieces.length; i++) {
     const piece = pieces[i];
+    if (piece.role === 'tool_result') {
+      if (piece.error) {
+        const last = lines.length > 0 ? lines[lines.length - 1] : undefined;
+        if (last !== undefined && last.role === 'tool_call') {
+          last.error = true;
+        } else {
+          const failed = new ChatLine();
+          failed.key = `${event.seq}:${i}`;
+          failed.role = 'tool_call';
+          failed.kind = 'Tool call';
+          failed.text = `${piece.label} failed`;
+          failed.error = true;
+          lines.push(failed);
+        }
+      }
+      continue;
+    }
     const line = new ChatLine();
     line.key = `${event.seq}:${i}`;
     line.role = piece.role;

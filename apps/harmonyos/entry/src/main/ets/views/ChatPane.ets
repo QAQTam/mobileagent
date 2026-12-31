@@ -56,7 +56,7 @@ export struct ChatPane {
       List({ space: 8 }) {
         ForEach(this.vm.lines, (item: ChatLine) => {
           ListItem() {
-            this.bubble(item.role, item.kind, item.text, item.error)
+            this.transcriptLine(item)
           }
         }, (item: ChatLine) => item.key)
       }
@@ -65,15 +65,22 @@ export struct ChatPane {
       .padding({ left: 16, right: 16 })
 
       if (this.vm.liveThinking.length > 0 || this.vm.liveText.length > 0) {
-        Column() {
-          if (this.vm.liveThinking.length > 0) {
-            this.bubble('thinking', 'Thinking', this.vm.liveThinking, false)
+        Scroll() {
+          Column() {
+            if (this.vm.liveThinking.length > 0) {
+              this.thinkingBlock(this.vm.liveThinking)
+            }
+            if (this.vm.liveText.length > 0) {
+              this.assistantText(this.vm.liveText)
+            }
           }
-          if (this.vm.liveText.length > 0) {
-            this.bubble('assistant', 'Assistant', this.vm.liveText, false)
-          }
+          .width('100%')
+          .alignItems(HorizontalAlign.Start)
         }
         .width('100%')
+        .constraintSize({ maxHeight: 200 })
+        .scrollable(ScrollDirection.Vertical)
+        .scrollBar(BarState.Off)
         .padding({ left: 16, right: 16, top: 8 })
       }
       if (this.vm.hitlVisible) {
@@ -109,65 +116,88 @@ export struct ChatPane {
   }
 
   @Builder
-  bubble(role: string, label: string, text: string, error: boolean) {
+  transcriptLine(item: ChatLine) {
+    if (item.role === 'user') {
+      this.userCard(item.text)
+    } else if (item.role === 'thinking') {
+      this.thinkingBlock(item.text)
+    } else if (item.role === 'tool_call') {
+      this.toolSummaryLine(item.text, item.error)
+    } else if (item.role === 'system') {
+      this.systemLine(item.text)
+    } else {
+      this.assistantText(item.text)
+    }
+  }
+
+  @Builder
+  userCard(text: string) {
     Row() {
       Column() {
-        Text(label)
+        Text('You')
           .fontSize(11)
-          .fontColor(error ? $r('app.color.danger') : this.labelColor(role))
+          .fontColor($r('app.color.accent'))
         Text(text)
-          .fontSize(role === 'thinking' || role === 'system' ? 13 : 15)
-          .fontColor(role === 'thinking' || role === 'system' ? $r('app.color.text_secondary') : $r('app.color.text_primary'))
+          .fontSize(15)
+          .fontColor($r('app.color.text_primary'))
           .margin({ top: 4 })
           .width('100%')
       }
       .alignItems(HorizontalAlign.Start)
-      .width(role === 'user' ? '78%' : '100%')
+      .width('78%')
       .padding(12)
       .borderRadius(12)
-      .backgroundColor(this.fillColor(role, error))
+      .backgroundColor($r('app.color.chat_user'))
     }
     .width('100%')
-    .justifyContent(this.bubbleAlign(role))
+    .justifyContent(FlexAlign.End)
   }
 
-  private fillColor(role: string, error: boolean): ResourceColor {
-    if (error) {
-      return $r('app.color.chat_result_error');
-    }
-    if (role === 'user') {
-      return $r('app.color.chat_user');
-    }
-    if (role === 'thinking') {
-      return $r('app.color.chat_thinking');
-    }
-    if (role === 'system') {
-      return $r('app.color.chat_system');
-    }
-    if (role === 'tool_call') {
-      return $r('app.color.chat_tool');
-    }
-    if (role === 'tool_result') {
-      return $r('app.color.chat_result');
-    }
-    return $r('app.color.chat_assistant');
+  @Builder
+  assistantText(text: string) {
+    Text(text)
+      .fontSize(15)
+      .fontColor($r('app.color.text_primary'))
+      .width('100%')
+      .margin({ top: 8 })
   }
 
-  private labelColor(role: string): ResourceColor {
-    if (role === 'user' || role === 'tool_call' || role === 'assistant') {
-      return $r('app.color.accent');
+  @Builder
+  thinkingBlock(text: string) {
+    Column() {
+      Text('Thinking')
+        .fontSize(11)
+        .fontColor($r('app.color.text_secondary'))
+      Text(text)
+        .fontSize(13)
+        .fontColor($r('app.color.text_secondary'))
+        .width('100%')
+        .margin({ top: 2 })
     }
-    return $r('app.color.text_secondary');
+    .width('100%')
+    .alignItems(HorizontalAlign.Start)
+    .margin({ top: 8 })
   }
 
-  private bubbleAlign(role: string): FlexAlign {
-    if (role === 'user') {
-      return FlexAlign.End;
-    }
-    if (role === 'system') {
-      return FlexAlign.Center;
-    }
-    return FlexAlign.Start;
+  @Builder
+  toolSummaryLine(text: string, error: boolean) {
+    Text(error ? `${text}  failed` : text)
+      .fontSize(13)
+      .fontColor(error ? $r('app.color.danger') : $r('app.color.text_secondary'))
+      .maxLines(2)
+      .textOverflow({ overflow: TextOverflow.Ellipsis })
+      .width('100%')
+      .margin({ top: 6 })
+  }
+
+  @Builder
+  systemLine(text: string) {
+    Text(text)
+      .fontSize(12)
+      .fontColor($r('app.color.text_secondary'))
+      .width('100%')
+      .textAlign(TextAlign.Center)
+      .margin({ top: 8 })
   }
 
   @Builder
