@@ -1,6 +1,7 @@
 import { textChunks } from '../utils/TextChunks';
 import { AgentViewModel, ChatLine } from '../viewmodel/AgentViewModel';
-import { MarkdownBody } from './MarkdownBody';
+import { AgentMarkdown } from './AgentMarkdown';
+import { EMarkdownMode, ETypingMode, MarkdownController, BaseEngine } from 'fluid-markdown';
 
 @Component
 export struct ChatPane {
@@ -108,7 +109,7 @@ export struct ChatPane {
   @Builder
   assistantText(text: string) {
     Column() {
-      MarkdownBody({ text: text })
+      AgentMarkdown({ content: text })
     }
     .width('100%')
     .alignItems(HorizontalAlign.Start)
@@ -292,7 +293,11 @@ export struct ChatPane {
 
 @Component
 struct StreamingTurn {
-  @ObjectLink vm: AgentViewModel;
+  @ObjectLink @Watch('onLiveTextChanged') vm: AgentViewModel;
+  private controller: MarkdownController = new MarkdownController({ typingSpeed: 25 });
+  private engine: BaseEngine = new BaseEngine();
+  private ready: boolean = false;
+  private sent: number = 0;
 
   build() {
     Column() {
@@ -315,12 +320,16 @@ struct StreamingTurn {
       }
       if (this.vm.liveText.length > 0) {
         Column() {
-          Text(this.vm.liveText)
-            .fontSize(15)
-            .fontColor($r('app.color.text_primary'))
-            .width('100%')
-            .wordBreak(WordBreak.BREAK_ALL)
-            .copyOption(CopyOptions.InApp)
+          AgentMarkdown({
+            controller: this.controller,
+            engine: this.engine,
+            mode: EMarkdownMode.Typing,
+            content: '',
+            onReady: () => {
+              this.ready = true;
+              this.pushLiveText();
+            },
+          })
         }
         .width('100%')
         .alignItems(HorizontalAlign.Start)
@@ -329,6 +338,26 @@ struct StreamingTurn {
     }
     .width('100%')
     .alignItems(HorizontalAlign.Start)
+  }
+
+  /**
+   * 流式增量驱动：ready 前到达的 delta 由 sent 账本在就绪时一次性补推；
+   * ready 后每个 delta 走 Append。首次推送必须以 Begin 开始。
+   */
+  private onLiveTextChanged(): void {
+    if (this.ready) {
+      this.pushLiveText();
+    }
+  }
+
+  private pushLiveText(): void {
+    const full = this.vm.liveText;
+    if (full.length <= this.sent) {
+      return;
+    }
+    const delta = full.substring(this.sent);
+    this.controller.typing.update(delta, this.sent === 0 ? ETypingMode.Begin : ETypingMode.Append);
+    this.sent = full.length;
   }
 }
 
