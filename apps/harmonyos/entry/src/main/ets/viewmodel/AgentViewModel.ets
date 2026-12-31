@@ -1,0 +1,342 @@
+import { common } from '@kit.AbilityKit';
+import {
+  AgentEventJson,
+  CancelTurnCommand,
+  CreateSessionCommand,
+  describeEvent,
+  EventJson,
+  HitlDecisionCommand,
+  HostToolResultCommand,
+  ListEventsQuery,
+  ListSessionsQuery,
+  PingQuery,
+  ProviderJson,
+  QueryJson,
+  SendMessageCommand,
+  SessionJson,
+  ToolErrorPayload,
+  UsageJson
+} from '../model/Wire';
+import { AgentClient } from '../utils/AgentClient';
+import { ProviderSettings, SecureStore } from '../utils/SecureStore';
+
+@Observed
+export class SessionRow {
+  id: string = '';
+  title: string = '';
+  state: string = '';
+}
+
+@Observed
+export class ChatLine {
+  key: string = '';
+  kind: string = '';
+  text: string = '';
+}
+
+@Observed
+export class AgentViewModel {
+  @Track sessions: SessionRow[] = [];
+  @Track lines: ChatLine[] = [];
+  @Track selectedId: string = '';
+  @Track draft: string = '';
+  @Track status: string = 'starting';
+  @Track usageText: string = '';
+  @Track liveText: string = '';
+  @Track liveThinking: string = '';
+  @Track showSettings: boolean = false;
+  @Track wide: boolean = true;
+  @Track baseUrl: string = 'https://api.anthropic.com';
+  @Track model: string = 'claude-sonnet-4-5';
+  @Track authMode: string = 'x_api_key';
+  @Track apiKey: string = '';
+  @Track thinking: boolean = true;
+  @Track hitlVisible: boolean = false;
+  @Track hitlSummary: string = '';
+  @Track hitlRisk: string = '';
+  @Track toolVisible: boolean = false;
+  @Track toolSummary: string = '';
+
+  private client: AgentClient = new AgentClient();
+  private store: SecureStore | null = null;
+  private filesDir: string = '';
+  private hitlApprovalId: string = '';
+  private hitlSession: string = '';
+  private toolCallId: string = '';
+  private toolSession: string = '';
+
+  async attach(context: common.UIAbilityContext): Promise<void> {
+    this.filesDir = context.filesDir;
+    this.store = new SecureStore(context);
+    try {
+      const settings = await this.store.load();
+      this.applySettings(settings);
+    } catch (err) {
+      this.status = `settings: ${explain(err)}`;
+    }
+    this.openEngine();
+  }
+
+  detach(): void {
+    this.client.stop();
+  }
+
+  toggleSettings(): void {
+    this.showSettings = !this.showSettings;
+  }
+
+  async saveSettings(): Promise<void> {
+    if (this.store === null) {
+      return;
+    }
+    const settings = this.currentSettings();
+    try {
+      await this.store.save(settings);
+      this.openEngine();
+      this.showSettings = false;
+      this.status = 'settings saved, engine restarted';
+    } catch (err) {
+      this.status = `save failed: ${explain(err)}`;
+    }
+  }
+
+  createSession(): void {
+    const command = new CreateSessionCommand();
+    command.request_id = `${Date.now()}`;
+    command.title = `Session ${this.sessions.length + 1}`;
+    const code = this.client.dispatch(command);
+    if (code !== 0) {
+      this.status = `create_session failed: ${code}`;
+    }
+  }
+
+  select(id: string): void {
+    this.selectedId = id;
+    this.liveText = '';
+    this.liveThinking = '';
+    this.reloadEvents();
+  }
+
+  send(): void {
+    const text = this.draft.trim();
+    if (text.length === 0 || this.selectedId.length === 0) {
+      this.status = 'select a session and enter text';
+      return;
+    }
+    const command = new SendMessageCommand();
+    command.session_id = this.selectedId;
+    command.text = text;
+    const code = this.client.dispatch(command);
+    if (code !== 0) {
+      this.status = `send_message failed: ${code}`;
+      return;
+    }
+    this.draft = '';
+    this.liveText = '';
+    this.liveThinking = '';
+  }
+
+  cancel(): void {
+    if (this.selectedId.length === 0) {
+      return;
+    }
+    const command = new CancelTurnCommand();
+    command.session_id = this.selectedId;
+    this.client.dispatch(command);
+  }
+
+  decide(approved: boolean): void {
+    if (!this.hitlVisible) {
+      return;
+    }
+    const command = new HitlDecisionCommand();
+    command.session_id = this.hitlSession;
+    command.approval_id = this.hitlApprovalId;
+    command.approved = approved;
+    this.client.dispatch(command);
+    this.hitlVisible = false;
+  }
+
+  rejectTool(): void {
+    if (!this.toolVisible) {
+      return;
+    }
+    const command = new HostToolResultCommand();
+    command.session_id = this.toolSession;
+    command.call_id = this.toolCallId;
+    command.ok = false;
+    const payload = new ToolErrorPayload();
+    payload.error = 'tablet shell has no in-process device driver; use the PC hdc bridge';
+    command.payload = payload;
+    this.client.dispatch(command);
+    this.toolVisible = false;
+  }
+
+  private openEngine(): void {
+    try {
+      this.client.start(this.filesDir, this.providerOrNull(), (raw: string) => {
+        this.handleEvent(raw);
+      });
+      this.refreshSessions();
+      const pong = JSON.parse(this.client.query(new PingQuery())) as QueryJson;
+      if (pong.type === 'pong') {
+        this.status = `pong v${pong.protocol_version ?? 0} ${pong.engine_version ?? ''}`;
+      } else {
+        this.status = `${pong.code ?? 'query_failed'}: ${pong.message ?? ''}`;
+      }
+      if (this.selectedId.length > 0) {
+        this.reloadEvents();
+      }
+    } catch (err) {
+      this.status = `engine: ${explain(err)}`;
+    }
+  }
+
+  private handleEvent(raw: string): void {
+    const event = JSON.parse(raw) as AgentEventJson;
+    if (event.type === 'session_created' && event.session !== undefined) {
+      this.selectedId = event.session.session_id;
+      this.refreshSessions();
+      this.reloadEvents();
+      return;
+    }
+    if (event.type === 'session_state_changed') {
+      this.refreshSessions();
+      if (event.state === 'idle' || event.state === 'error' || event.state === 'cancelled') {
+        this.liveText = '';
+        this.liveThinking = '';
+        this.reloadEvents();
+      }
+      return;
+    }
+    if (event.type === 'assistant_text_delta') {
+      this.liveText = this.liveText + (event.delta ?? '');
+      return;
+    }
+    if (event.type === 'assistant_thinking_delta') {
+      this.liveThinking = this.liveThinking + (event.delta ?? '');
+      return;
+    }
+    if (event.type === 'usage_updated') {
+      this.usageText = formatUsage(event.usage);
+      this.reloadEvents();
+      return;
+    }
+    if (event.type === 'hitl_requested') {
+      this.hitlVisible = true;
+      this.hitlApprovalId = event.approval_id ?? '';
+      this.hitlSession = event.session_id ?? '';
+      this.hitlSummary = event.summary ?? '';
+      this.hitlRisk = event.risk_level ?? '';
+      return;
+    }
+    if (event.type === 'host_tool_requested') {
+      this.toolVisible = true;
+      this.toolCallId = event.call_id ?? '';
+      this.toolSession = event.session_id ?? '';
+      this.toolSummary = event.action === undefined ? '' : JSON.stringify(event.action);
+      return;
+    }
+    if (event.type === 'error') {
+      this.status = `${event.code ?? 'error'}: ${event.message ?? ''}`;
+    }
+  }
+
+  private refreshSessions(): void {
+    const response = JSON.parse(this.client.query(new ListSessionsQuery())) as QueryJson;
+    if (response.type !== 'sessions' || response.sessions === undefined) {
+      this.status = `${response.code ?? 'list_sessions'}: ${response.message ?? ''}`;
+      return;
+    }
+    const rows: SessionRow[] = [];
+    for (let i = 0; i < response.sessions.length; i++) {
+      rows.push(toRow(response.sessions[i]));
+    }
+    this.sessions = rows;
+    if (this.selectedId.length === 0 && rows.length > 0) {
+      this.selectedId = rows[0].id;
+      this.reloadEvents();
+    }
+  }
+
+  private reloadEvents(): void {
+    if (this.selectedId.length === 0) {
+      this.lines = [];
+      return;
+    }
+    const request = new ListEventsQuery();
+    request.session_id = this.selectedId;
+    const response = JSON.parse(this.client.query(request)) as QueryJson;
+    if (response.type !== 'events' || response.events === undefined) {
+      this.status = `${response.code ?? 'list_events'}: ${response.message ?? ''}`;
+      return;
+    }
+    const lines: ChatLine[] = [];
+    for (let i = 0; i < response.events.length; i++) {
+      lines.push(toLine(response.events[i]));
+    }
+    this.lines = lines;
+  }
+
+  private currentSettings(): ProviderSettings {
+    const settings = new ProviderSettings();
+    settings.baseUrl = this.baseUrl.trim();
+    settings.model = this.model.trim();
+    settings.authMode = this.authMode;
+    settings.enableThinking = this.thinking;
+    settings.apiKey = this.apiKey;
+    return settings;
+  }
+
+  private applySettings(settings: ProviderSettings): void {
+    this.baseUrl = settings.baseUrl;
+    this.model = settings.model;
+    this.authMode = settings.authMode;
+    this.thinking = settings.enableThinking;
+    this.apiKey = settings.apiKey;
+  }
+
+  private providerOrNull(): ProviderJson | null {
+    if (this.apiKey.length === 0 && this.baseUrl.indexOf('127.0.0.1') < 0 && this.baseUrl.indexOf('localhost') < 0) {
+      return null;
+    }
+    const provider = new ProviderJson();
+    provider.base_url = this.baseUrl;
+    provider.api_key = this.apiKey;
+    provider.auth_mode = this.authMode;
+    provider.model = this.model;
+    provider.enable_thinking = this.thinking;
+    return provider;
+  }
+}
+
+function toRow(session: SessionJson): SessionRow {
+  const row = new SessionRow();
+  row.id = session.session_id;
+  row.title = session.title;
+  row.state = session.state;
+  return row;
+}
+
+function toLine(event: EventJson): ChatLine {
+  const line = new ChatLine();
+  line.key = `${event.seq}`;
+  line.kind = event.kind;
+  line.text = describeEvent(event.kind, event.payload);
+  return line;
+}
+
+function formatUsage(usage: UsageJson | undefined): string {
+  if (usage === undefined) {
+    return '';
+  }
+  const input = usage.input_tokens ?? 0;
+  const output = usage.output_tokens ?? 0;
+  const created = usage.cache_creation_input_tokens ?? 0;
+  const read = usage.cache_read_input_tokens ?? 0;
+  return `in ${input} out ${output} cache_create ${created} cache_read ${read}`;
+}
+
+function explain(err: Object): string {
+  return JSON.stringify(err);
+}

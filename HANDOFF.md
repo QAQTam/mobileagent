@@ -1,8 +1,8 @@
 # HANDOFF.md — MobileAgent 交接文档
 
 > 更新时间：`2026-12-31`（Asia/Shanghai）  
-> 当前分支：`dev`（最新功能提交 `986e90f`，本文件提交紧随其后）  
-> 交接模型：`Gemini Helium (XHigh)`
+> 当前分支：`dev`  
+> 交接模型：`grok-4.7-build-fast`（承接 Gemini Helium 的 M2 清单）
 
 本文档用于让下一个 Agent 或开发者**零上下文丢失**直接接续 **M2（HarmonyOS 平板原生成型与真机验证）**。修改代码前先读 [`AGENTS.md`](AGENTS.md) 与 [`docs/adr/`](docs/adr/)。
 
@@ -15,7 +15,10 @@
 | **M0：宪法 / ADR / C ABI / OHOS N-API 冒烟** | ✅ 完成 | `fd82a98` | `AGENTS.md`、ADR-0001~0006、`agent-proto`、`agent-ffi` (`cbindgen`)、`napi_bridge.cpp`、`scripts/build-ohos-ffi.ps1` |
 | **M1：纯 Rust 核心 + 接入 FFI + OHOS 交叉编译** | ✅ 完成 | `986e90f` | `agent-store`、`agent-tools`、`agent-llm-anthropic`、`agent-core`、`agent-cli`、接入 `agent-ffi`；`15/15` 单测通过；`libmobileagent_napi.so` 交叉编通 |
 | **平板硬件与工具链摸底** | ✅ 完成 | — | USB 平板 `TGR-W00` 已授权，非 root `uitest` / `snapshot_display` / `uinput` 实测可用；`devecocli.exe` 已登录 |
-| **M2：HarmonyOS 平板 ArkUI 壳 + 签名 + L1~L4 真机验证** | ⏳ 下一步 | — | **待用户确认包名**（如 `com.qaqtam.mobileagent` 或 `com.example.mobileagent`）后立即开工 |
+| **M2a：uitest 解析 / ListEvents / PC hdc 驱动** | ✅ 完成 | `7adbffe` | `parse_ohos_uitest_json`、`Query::ListEvents`、`agent-cli --hdc` / `--hdc-probe` |
+| **M2b/L1：平板壳 + 真机持久化** | ✅ 完成 | 本交接提交 | 包名 `io.mobileagent.ohos`。真机 `pong v1 0.1.0`、新建 `Session 1`、`aa force-stop` 后会话仍在 |
+| **M2 L2：真机 TLS 流式** | ⏳ 待端点 | — | 设置页已接 HUKS；未填真实 Anthropic 兼容端点，故未做证书验证 |
+| **M2 L4：设备动作闭环** | 部分 | `7adbffe` | `--hdc-probe` 已解析 80 个标签并缩放截图。壳内不执行 uitest；语义点击失败仍回退 `tap` |
 | **M3：Android 壳（复用同一份 `agent_ffi.h`）** | 未开始 | — | 本机 Android SDK/NDK `30.0.16248370` 已就绪 |
 
 ---
@@ -109,27 +112,15 @@
 
 ---
 
-## 5. 下一步行动清单（M2 按顺序推进）
+## 5. 下一步行动清单
 
-1. **先与用户确认两件事**：
-   - 应用包名 `bundleName`（建议 `com.qaqtam.mobileagent` 或 `com.example.mobileagent`）
-   - L2 联调准备使用的 Anthropic 兼容端点（官方还是第三方代理，是否需要 `Bearer` 鉴权）
-2. **用 `devecocli` 脚手架搭建 `apps/harmonyos` 工程（注意保护已有 `cpp/`！）**
-   - **重要**：先备份 `apps/harmonyos/entry/src/main/cpp/`（或创建到临时目录再合入 `apps/harmonyos/`），再执行 `devecocli create --device-types tablet --bundle-name <包名> ...`；
-   - 在 `entry/build-profile.json5` 里配置 `externalNativeOptions` 指向 `src/main/cpp/CMakeLists.txt`（或把 `build-ohos-ffi.ps1` 产出的 `libmobileagent_napi.so` 同步接入并注意 `OHOS_STL=c++_static`）；
-   - 将 `.certs/`、签名密码、`build-profile.json5` 中的敏感材料确认排除在 git 外（检查 `.gitignore` 补上 `.certs/`、`.env`、`*.p12`、`*.p7b`、`*.cer`、`*.csr`）。
-3. **生成调试签名**：在工程目录运行 `devecocli signature generate`（先确保用户已在平板和开发者账号侧支持自动调试签名）。
-4. **编写简洁的平板双栏 ArkUI 壳（优先调用已安装的 `hmos-*` 技能）**：
-   - 推荐查阅：`hmos-arkui-mvvm-pattern`、`hmos-multidevice-screen-window-size`、`hmos-window-immersive`、`hmos-arkui-dark-light-adaptation`、`hmos-arkts-syntax-checker`。
-   - 功能最小集：左栏会话列表（新建/切换/状态徽标）、右栏消息流（`thinking`/文本/工具调用/`usage` 缓存命中统计）、HITL 审批确认卡、设置页（`base_url` / `model` / `auth_mode` / API Key 存 HUKS）。
-   - 强类型封装 `libmobileagent_napi.so` 的 4 个函数：`createEngine`、`destroyEngine`、`dispatch`、`query`。
-5. **给 `crates/agent-tools/src/ui_tree.rs` 增加鸿蒙 `uitest dumpLayout` 解析器**
-   - 新增 `parse_ohos_uitest_json(&str) -> Result<RawUiNode, ...>`（把 `bounds: "[l,t][r,b]"`、字符串 `"true"/"false"` 的 `clickable`/`scrollable`/`enabled`、`type`、`text`、`description` 转为 `RawUiNode`），并存一份脱敏后的真机 JSON fixture 到 `fixtures/`。
-6. **在平板 `TGR-W00` 上按 L1 → L4 分层实测**：
-   - **L1（FFI + 持久化）**：`devecocli run --device 37XUN24628G01233` 安装启动 → `ping` → 建多个会话 → 强杀重启确认 SQLite WAL 数据仍在 `context.filesDir`；用 `devecocli log` 查 `MobileAgentNapi` / 无 `dlopen` 错误。
-   - **L2（真机 TLS + 流式）**：填真实 Anthropic 兼容端点发消息。**重点坑点**：实测 `reqwest 0.13` 默认的 `rustls-platform-verifier` 能否直接读通鸿蒙系统 CA；若证书验证失败，切 `rustls-no-provider` + `webpki-roots` 并补充 ADR。
-   - **L3（沙箱 FS）**：真机测 `fs_write` / `fs_read` / `fs_edit` / `fs_search` 与 `../` 越界拒绝。
-   - **L4（Mobile-Use 闭环）**：走 `hdc`（先 USB 后 `hdc tconn` 无线）调 `snapshot_display` + `uitest dumpLayout` → Rust 缩放 + `@eN` → `uinput` / `uitest uiInput` 点击 + `HITL` 高危命令确认卡。
+包名已定为 `io.mobileagent.ohos`。脚手架在临时目录生成后合入 `apps/harmonyos/`，原有 `entry/src/main/cpp/` 保留。L1 使用预编译 `libmobileagent_napi.so`（`scripts/build-ohos-ffi.ps1` 会复制到 `entry/libs/arm64-v8a/`，该 so 不入库）。
+
+1. **L2**：向用户要 Anthropic 兼容 `base_url` / model / `x-api-key` 或 `Bearer`。在设置页保存（HUKS AES-GCM）后重启引擎再发一条消息。若 rustls 证书失败，再切 `webpki-roots` 并补 ADR。
+2. **签名**：材料在 `~/.ohos/config/`，不入库。`apps/harmonyos/build-profile.json5` 的提交副本不含口令；本机执行 `devecocli signature generate` 前设置 `DEVECO_CLI_CLT_PATH` 为 command-line-tools 根目录。生成后的 `build-profile.json5` 不要提交。
+3. **L4 点击**：`cargo run -p agent-cli -- --hdc --hdc-target 37XUN24628G01233` 会走真机。`--hdc-probe` 只观察，不点击。壳上的 “Mark unsupported” 只用于没有 PC 驱动时解开挂起的 `HostToolRequested`。
+
+已完成且不要重做：临时目录脚手架、双栏 V1 MVVM 壳、`ListEvents`、uitest 解析、`snapshot_display` 观察、L1 强杀持久化。L3 仍要等一次真实模型回合才会在真机沙箱里走到 `fs_*`。
 
 ---
 

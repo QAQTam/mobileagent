@@ -110,3 +110,9 @@ if ($exports) {
 
 Write-Host "==> Checking .init_array section (for napi_module_register constructor)"
 & $ReadElfExe -S $SharedLib | Select-String "init_array" | ForEach-Object { Write-Host "    $_" }
+
+$HapLibDir = Join-Path $RepoRoot "apps\harmonyos\entry\libs\arm64-v8a"
+New-Item -ItemType Directory -Force -Path $HapLibDir | Out-Null
+$HapLib = Join-Path $HapLibDir "libmobileagent_napi.so"
+Copy-Item -Force $SharedLib $HapLib
+Write-Host "==> Copied N-API library to $HapLib"

@@ -1,0 +1,66 @@
+import { AgentViewModel, SessionRow } from '../viewmodel/AgentViewModel';
+
+@Component
+export struct SessionPane {
+  @ObjectLink vm: AgentViewModel;
+
+  build() {
+    Column() {
+      Row() {
+        Text('Sessions')
+          .fontSize(20)
+          .fontWeight(FontWeight.Medium)
+          .fontColor($r('app.color.text_primary'))
+          .layoutWeight(1)
+        Button('New')
+          .height(32)
+          .fontSize(14)
+          .backgroundColor($r('app.color.accent'))
+          .onClick(() => {
+            this.vm.createSession();
+          })
+      }
+      .width('100%')
+      .padding(16)
+
+      List({ space: 8 }) {
+        ForEach(this.vm.sessions, (item: SessionRow) => {
+          ListItem() {
+            Column() {
+              Text(item.title)
+                .fontSize(16)
+                .fontColor($r('app.color.text_primary'))
+                .maxLines(1)
+                .textOverflow({ overflow: TextOverflow.Ellipsis })
+              Text(item.state)
+                .fontSize(12)
+                .fontColor($r('app.color.text_secondary'))
+                .margin({ top: 4 })
+            }
+            .alignItems(HorizontalAlign.Start)
+            .width('100%')
+            .padding(12)
+            .borderRadius(12)
+            .backgroundColor(item.id === this.vm.selectedId ? $r('app.color.page_background') : $r('app.color.card_background'))
+            .onClick(() => {
+              this.vm.select(item.id);
+            })
+          }
+        }, (item: SessionRow) => item.id)
+      }
+      .layoutWeight(1)
+      .width('100%')
+      .padding({ left: 12, right: 12, bottom: 12 })
+
+      Text(this.vm.status)
+        .fontSize(12)
+        .fontColor($r('app.color.text_secondary'))
+        .width('100%')
+        .padding(16)
+    }
+    .width('100%')
+    .height('100%')
+    .backgroundColor($r('app.color.sidebar_background'))
+    .alignItems(HorizontalAlign.Start)
+  }
+}
