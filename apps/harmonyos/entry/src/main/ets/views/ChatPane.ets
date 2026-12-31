@@ -86,15 +86,8 @@ export struct ChatPane {
           this.transcriptLine(item)
         }
       }, (item: ChatLine) => item.key)
-      if (!this.inspectorDocked && this.vm.liveThinking.length > 0) {
-        ListItem() {
-          this.thinkingBlock(this.vm.liveThinking)
-        }
-      }
-      if (this.vm.liveText.length > 0) {
-        ListItem() {
-          this.assistantText(this.vm.liveText)
-        }
+      ListItem() {
+        StreamingTurn({ vm: this.vm })
       }
     }
     .layoutWeight(1)
@@ -412,6 +405,53 @@ export struct ChatPane {
       }
     }
     return 'MobileAgent';
+  }
+}
+
+@Component
+struct StreamingTurn {
+  @ObjectLink vm: AgentViewModel;
+
+  build() {
+    Column() {
+      if (this.vm.liveThinking.length > 0) {
+        Column() {
+          Text('Thinking')
+            .fontSize(11)
+            .fontColor($r('app.color.text_secondary'))
+          Text(this.vm.liveThinking)
+            .fontSize(13)
+            .fontColor($r('app.color.text_secondary'))
+            .width('100%')
+            .margin({ top: 4 })
+            .wordBreak(WordBreak.BREAK_ALL)
+            .copyOption(CopyOptions.InApp)
+        }
+        .width('100%')
+        .alignItems(HorizontalAlign.Start)
+        .padding(12)
+        .borderRadius(12)
+        .backgroundColor($r('app.color.chat_thinking'))
+      }
+      if (this.vm.liveText.length > 0) {
+        Column() {
+          Text(this.vm.liveText)
+            .fontSize(15)
+            .fontColor($r('app.color.text_primary'))
+            .width('100%')
+            .wordBreak(WordBreak.BREAK_ALL)
+            .copyOption(CopyOptions.InApp)
+        }
+        .width('100%')
+        .alignItems(HorizontalAlign.Start)
+        .padding(12)
+        .margin({ top: this.vm.liveThinking.length > 0 ? 12 : 0 })
+        .borderRadius(12)
+        .backgroundColor($r('app.color.chat_assistant'))
+      }
+    }
+    .width('100%')
+    .alignItems(HorizontalAlign.Start)
   }
 }
 

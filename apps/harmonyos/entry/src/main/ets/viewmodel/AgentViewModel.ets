@@ -235,7 +235,6 @@ export class AgentViewModel {
     }
     if (event.type === 'usage_updated') {
       this.usageText = formatUsage(event.usage);
-      this.reloadEvents();
       return;
     }
     if (event.type === 'hitl_requested') {

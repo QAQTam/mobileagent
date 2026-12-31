@@ -1,4 +1,3 @@
-import { textChunks } from '../utils/TextChunks';
 import { AgentViewModel } from '../viewmodel/AgentViewModel';
 
 @Component
@@ -48,17 +47,14 @@ export struct InspectorPane {
       } else {
         Scroll() {
           Column() {
-            if (this.vm.liveThinking.length > 0) {
-              this.thinkingBlock(this.vm.liveThinking)
-            }
             if (this.vm.hitlVisible) {
               this.hitlCard()
             }
             if (this.vm.toolVisible) {
               this.toolCard()
             }
-            if (this.vm.liveThinking.length === 0 && !this.vm.hitlVisible && !this.vm.toolVisible) {
-              Text('Thinking, approvals, and device actions show up here.')
+            if (!this.vm.hitlVisible && !this.vm.toolVisible) {
+              Text('Approvals and device actions show up here.')
                 .fontSize(13)
                 .fontColor($r('app.color.text_secondary'))
                 .width('100%')
@@ -79,30 +75,6 @@ export struct InspectorPane {
     .padding(16)
     .alignItems(HorizontalAlign.Start)
     .backgroundColor($r('app.color.sidebar_background'))
-  }
-
-  @Builder
-  thinkingBlock(text: string) {
-    Column() {
-      Text('Thinking')
-        .fontSize(12)
-        .fontColor($r('app.color.text_secondary'))
-      ForEach(textChunks(text), (part: string, index: number) => {
-        Text(part)
-          .fontSize(13)
-          .fontColor($r('app.color.text_primary'))
-          .width('100%')
-          .margin({ top: index === 0 ? 4 : 0 })
-          .wordBreak(WordBreak.BREAK_ALL)
-          .copyOption(CopyOptions.InApp)
-      }, (part: string, index: number) => `${index}:${part.length}`)
-    }
-    .width('100%')
-    .alignItems(HorizontalAlign.Start)
-    .padding(12)
-    .margin({ top: 12 })
-    .borderRadius(12)
-    .backgroundColor($r('app.color.chat_thinking'))
   }
 
   @Builder
