@@ -1,0 +1,12 @@
+/target/
+/apps/harmonyos/**/build/
+/apps/harmonyos/**/.hvigor/
+/apps/harmonyos/**/oh_modules/
+/apps/harmonyos/**/libs/**/*.so
+/apps/harmonyos/**/libs/**/*.a
+/apps/android/**/build/
+/apps/android/**/.gradle/
+/build/
+*.log
+.DS_Store
+Thumbs.db

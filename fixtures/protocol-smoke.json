@@ -1,0 +1,34 @@
+{
+  "init_config": {
+    "app_data_dir": "/data/storage/el2/base/files/mobileagent",
+    "default_provider": {
+      "base_url": "https://api.anthropic.com",
+      "api_key": "",
+      "auth_mode": "x_api_key",
+      "model": "claude-sonnet-4-5",
+      "anthropic_version": "2023-06-01",
+      "anthropic_beta": [],
+      "enable_prompt_caching": true,
+      "enable_thinking": true
+    },
+    "enable_wireless_debug": false
+  },
+  "create_session_command": {
+    "type": "create_session",
+    "request_id": "req-001",
+    "title": "Smoke Session"
+  },
+  "ping_query": {
+    "type": "ping"
+  },
+  "host_tool_event": {
+    "type": "host_tool_requested",
+    "session_id": "00000000-0000-0000-0000-000000000000",
+    "seq": 1,
+    "call_id": "call-001",
+    "action": {
+      "action": "click_node",
+      "node_id": "@e1"
+    }
+  }
+}
