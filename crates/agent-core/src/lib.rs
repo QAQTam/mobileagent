@@ -19,6 +19,7 @@ use agent_proto::{
 use agent_store::{AgentStore, EventKind, StoreError, StoredEvent};
 use agent_tools::media::{DEFAULT_JPEG_QUALITY, DEFAULT_MAX_LONG_EDGE, process_screenshot};
 use agent_tools::sandbox::SandboxFs;
+use agent_tools::shell::exec_line;
 use agent_tools::ui_tree::{
     UiLabelMap, coerce_host_ui_tree, normalize_ui_tree, render_compact_tree,
 };
@@ -230,6 +231,20 @@ pub fn default_tool_definitions() -> Vec<ToolDefinition> {
                     "command": { "type": "string" }
                 },
                 "required": ["action"]
+            }),
+            cache_control: None,
+        },
+        ToolDefinition {
+            name: "sandbox_sh".to_owned(),
+            description: "Run one in-process sandbox command: pwd, echo, ls, or cat. \
+                          No pipes, redirects, or paths outside the session sandbox."
+                .to_owned(),
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "command": { "type": "string" }
+                },
+                "required": ["command"]
             }),
             cache_control: None,
         },
@@ -535,7 +550,7 @@ impl SessionManager {
     ) -> (Vec<Value>, bool) {
         let workspace = self.store.workspace_dir(session_id);
         match name {
-            "fs_read" | "fs_write" | "fs_edit" | "fs_list" | "fs_search" => {
+            "fs_read" | "fs_write" | "fs_edit" | "fs_list" | "fs_search" | "sandbox_sh" => {
                 let res = run_sandbox_tool(&workspace, name, input);
                 match res {
                     Ok(text) => (vec![json!({"type": "text", "text": text})], false),
@@ -819,6 +834,13 @@ fn run_sandbox_tool(workspace: &Path, name: &str, input: &Value) -> Result<Strin
                 .list_dir(path, max_entries)
                 .map_err(|e| e.to_string())?;
             serde_json::to_string_pretty(&entries).map_err(|e| e.to_string())
+        }
+        "sandbox_sh" => {
+            let command = input
+                .get("command")
+                .and_then(Value::as_str)
+                .ok_or("missing command")?;
+            exec_line(&fs_tool, command).map_err(|e| e.to_string())
         }
         "fs_search" => {
             let query = input

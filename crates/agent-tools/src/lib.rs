@@ -5,6 +5,7 @@
 
 pub mod media;
 pub mod sandbox;
+pub mod shell;
 pub mod ui_tree;
 
 use thiserror::Error;
@@ -25,4 +26,6 @@ pub enum ToolError {
     Image(#[from] image::ImageError),
     #[error("ui tree parse error: {0}")]
     UiParse(String),
+    #[error("shell error: {0}")]
+    Shell(String),
 }
