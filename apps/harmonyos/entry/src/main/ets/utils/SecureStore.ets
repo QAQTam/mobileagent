@@ -97,7 +97,13 @@ async function decryptKey(ivB64: string, cipherB64: string): Promise<string> {
 
 async function ensureKey(): Promise<void> {
   const empty: huks.HuksOptions = { properties: [] };
-  const exists = await huks.isKeyItemExist(KEY_ALIAS, empty);
+  let exists = false;
+  try {
+    exists = await huks.isKeyItemExist(KEY_ALIAS, empty);
+  } catch (_err) {
+    // API 26 throws 12000011 when the alias has never been created.
+    exists = false;
+  }
   if (exists) {
     return;
   }
@@ -128,8 +134,7 @@ function aesProperties(purpose: number, nonce: Uint8Array | undefined,
     { tag: huks.HuksTag.HUKS_TAG_KEY_SIZE, value: huks.HuksKeySize.HUKS_AES_KEY_SIZE_256 },
     { tag: huks.HuksTag.HUKS_TAG_PURPOSE, value: purpose },
     { tag: huks.HuksTag.HUKS_TAG_PADDING, value: huks.HuksKeyPadding.HUKS_PADDING_NONE },
-    { tag: huks.HuksTag.HUKS_TAG_BLOCK_MODE, value: huks.HuksCipherMode.HUKS_MODE_GCM },
-    { tag: huks.HuksTag.HUKS_TAG_DIGEST, value: huks.HuksKeyDigest.HUKS_DIGEST_NONE }
+    { tag: huks.HuksTag.HUKS_TAG_BLOCK_MODE, value: huks.HuksCipherMode.HUKS_MODE_GCM }
   ];
   if (nonce !== undefined) {
     properties.push({ tag: huks.HuksTag.HUKS_TAG_NONCE, value: nonce });

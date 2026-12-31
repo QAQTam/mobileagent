@@ -6,29 +6,37 @@ export struct ChatPane {
 
   build() {
     Column() {
-      Row() {
+      Column() {
         Text(this.vm.usageText.length > 0 ? this.vm.usageText : 'MobileAgent')
           .fontSize(14)
           .fontColor($r('app.color.text_secondary'))
-          .layoutWeight(1)
-        Button('Cancel')
-          .height(32)
-          .fontSize(14)
-          .backgroundColor($r('app.color.text_secondary'))
-          .margin({ right: 8 })
-          .onClick(() => {
-            this.vm.cancel();
-          })
-        Button(this.vm.showSettings ? 'Close' : 'Settings')
-          .height(32)
-          .fontSize(14)
-          .backgroundColor($r('app.color.accent'))
-          .onClick(() => {
-            this.vm.toggleSettings();
-          })
+          .width('100%')
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+        Row() {
+          Button('Cancel')
+            .width(120)
+            .height(36)
+            .fontSize(14)
+            .backgroundColor($r('app.color.text_secondary'))
+            .onClick(() => {
+              this.vm.cancel();
+            })
+          Button(this.vm.showSettings ? 'Close' : 'Settings')
+            .width(140)
+            .height(36)
+            .fontSize(14)
+            .margin({ left: 8 })
+            .backgroundColor($r('app.color.accent'))
+            .onClick(() => {
+              this.vm.toggleSettings();
+            })
+        }
+        .margin({ top: 8 })
       }
       .width('100%')
       .padding(16)
+      .alignItems(HorizontalAlign.Start)
 
       if (this.vm.showSettings) {
         this.settingsForm()
@@ -91,21 +99,24 @@ export struct ChatPane {
         this.toolCard()
       }
 
-      Row() {
+      Column() {
         TextInput({ text: this.vm.draft, placeholder: 'Message' })
-          .layoutWeight(1)
+          .width('100%')
           .height(40)
           .onChange((value: string) => {
             this.vm.draft = value;
           })
         Button('Send')
+          .width(120)
           .height(40)
-          .margin({ left: 8 })
+          .margin({ top: 8 })
           .backgroundColor($r('app.color.accent'))
           .onClick(() => {
             this.vm.send();
           })
       }
+      .width('100%')
+      .alignItems(HorizontalAlign.Start)
       .width('100%')
       .padding(16)
     }

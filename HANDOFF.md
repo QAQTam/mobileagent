@@ -17,7 +17,7 @@
 | **平板硬件与工具链摸底** | ✅ 完成 | — | USB 平板 `TGR-W00` 已授权，非 root `uitest` / `snapshot_display` / `uinput` 实测可用；`devecocli.exe` 已登录 |
 | **M2a：uitest 解析 / ListEvents / PC hdc 驱动** | ✅ 完成 | `7adbffe` | `parse_ohos_uitest_json`、`Query::ListEvents`、`agent-cli --hdc` / `--hdc-probe` |
 | **M2b/L1：平板壳 + 真机持久化** | ✅ 完成 | 本交接提交 | 包名 `io.mobileagent.ohos`。真机 `pong v1 0.1.0`、新建 `Session 1`、`aa force-stop` 后会话仍在 |
-| **M2 L2：真机 TLS 流式** | ⏳ 待端点 | — | 设置页已接 HUKS；未填真实 Anthropic 兼容端点，故未做证书验证 |
+| **M2 L2：真机流式** | ✅ 明文 HTTP 已通 | 本交接之后的提交 | 平板访问 `http://192.168.31.102:3425`，模型 `workbuddy/hy4.1-flash`。Session 6 收到 `pong`，usage `in 816 out 59`。尚未测 HTTPS / 系统 CA |
 | **M2 L4：设备动作闭环** | 部分 | `7adbffe` | `--hdc-probe` 已解析 80 个标签并缩放截图。壳内不执行 uitest；语义点击失败仍回退 `tap` |
 | **M3：Android 壳（复用同一份 `agent_ffi.h`）** | 未开始 | — | 本机 Android SDK/NDK `30.0.16248370` 已就绪 |
 
