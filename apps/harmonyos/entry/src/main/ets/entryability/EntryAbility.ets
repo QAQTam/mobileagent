@@ -17,7 +17,7 @@ import { AbilityConstant, ConfigurationConstant, UIAbility, Want } from '@kit.Ab
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { font, window } from '@kit.ArkUI';
 import { WindowBreakpoint } from '../common/WindowBreakpoint';
-import { FONT_FAMILY_CODE, FONT_FAMILY_TEXT } from '../common/Fonts';
+import { FONT_FAMILY_CODE, FONT_FAMILY_EMOJI, FONT_FAMILY_TEXT } from '../common/Fonts';
 
 const DOMAIN = 0x0000;
 
@@ -25,6 +25,7 @@ function registerEmbeddedFonts(): void {
   const families: font.FontOptions[] = [
     { familyName: FONT_FAMILY_TEXT, familySrc: $rawfile('fonts/GoogleSans.ttf') },
     { familyName: FONT_FAMILY_CODE, familySrc: $rawfile('fonts/GoogleSansCode.ttf') },
+    { familyName: FONT_FAMILY_EMOJI, familySrc: $rawfile('fonts/NotoColorEmoji.ttf') },
   ];
   for (const item of families) {
     try {
