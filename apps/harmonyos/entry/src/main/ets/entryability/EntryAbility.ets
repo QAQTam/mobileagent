@@ -35,13 +35,6 @@ function registerEmbeddedFonts(): void {
         item.familyName as string, JSON.stringify(err));
     }
   }
-  try {
-    const list = font.getSystemFontList();
-    hilog.info(DOMAIN, 'testTag', 'system font list has emoji: %{public}s',
-      JSON.stringify(list.filter((n: string) => n.toLowerCase().includes('emoji'))));
-  } catch (err) {
-    hilog.error(DOMAIN, 'testTag', 'getSystemFontList failed: %{public}s', JSON.stringify(err));
-  }
 }
 
 export default class EntryAbility extends UIAbility {
