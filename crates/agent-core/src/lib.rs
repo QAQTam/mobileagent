@@ -115,6 +115,21 @@ pub trait HostBridge: Send + Sync {
     ) -> BoxFuture<'a, Result<bool, String>>;
 }
 
+/// A provider can run when it has an API key, or when the base URL is an explicit
+/// non-default endpoint (loopback, LAN, or another Anthropic-compatible proxy).
+/// The stock `api.anthropic.com` host still requires a key.
+fn provider_is_usable(provider: &agent_proto::ProviderConfig) -> bool {
+    if !provider.api_key.trim().is_empty() {
+        return true;
+    }
+    let base = provider
+        .base_url
+        .trim()
+        .trim_end_matches('/')
+        .to_ascii_lowercase();
+    !base.is_empty() && base != "https://api.anthropic.com" && base != "http://api.anthropic.com"
+}
+
 /// Returns the fixed, deterministically ordered system prompt prefix (ADR-0005).
 pub fn default_system_blocks() -> Vec<SystemBlock> {
     vec![SystemBlock::text(
@@ -273,11 +288,7 @@ impl SessionManager {
     ) -> Result<Self, CoreError> {
         let store = AgentStore::open(&config.app_data_dir)?;
         let llm = match &config.default_provider {
-            Some(p)
-                if !p.api_key.is_empty()
-                    || p.base_url.contains("localhost")
-                    || p.base_url.contains("127.0.0.1") =>
-            {
+            Some(p) if provider_is_usable(p) => {
                 Some(Arc::new(AnthropicClient::new(p.clone())?) as Arc<dyn LlmBackend>)
             }
             _ => None,
@@ -1184,5 +1195,38 @@ mod tests {
             m.role == Role::Assistant
                 && m.content.iter().any(|b| matches!(b, ContentBlock::Thinking { signature, .. } if signature == "sig1"))
         }));
+    }
+
+    fn provider(base_url: &str, api_key: &str) -> agent_proto::ProviderConfig {
+        agent_proto::ProviderConfig {
+            base_url: base_url.to_owned(),
+            api_key: api_key.to_owned(),
+            auth_mode: agent_proto::AuthMode::XApiKey,
+            model: "workbuddy/hy4.1-flash".to_owned(),
+            anthropic_version: "2023-06-01".to_owned(),
+            anthropic_beta: Vec::new(),
+            enable_prompt_caching: false,
+            enable_thinking: false,
+        }
+    }
+
+    #[test]
+    fn lan_proxy_without_api_key_is_a_configured_provider() {
+        assert!(
+            provider_is_usable(&provider("http://192.168.31.102:3425", "")),
+            "a saved LAN Anthropic-compatible endpoint must configure the engine"
+        );
+    }
+
+    #[test]
+    fn default_anthropic_host_without_api_key_stays_unconfigured() {
+        assert!(!provider_is_usable(&provider(
+            "https://api.anthropic.com",
+            ""
+        )));
+        assert!(provider_is_usable(&provider(
+            "https://api.anthropic.com/",
+            "sk-test"
+        )));
     }
 }

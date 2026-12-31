@@ -200,6 +200,9 @@ export class AgentViewModel {
       } else {
         this.status = `${pong.code ?? 'query_failed'}: ${pong.message ?? ''}`;
       }
+      if (this.keyStored && this.apiKey.length === 0) {
+        this.status = `${this.status}; saved key could not be unlocked; enter it again`;
+      }
       if (this.selectedId.length > 0) {
         this.reloadEvents();
       }
@@ -323,7 +326,7 @@ export class AgentViewModel {
   }
 
   private providerOrNull(): ProviderJson | null {
-    if (this.apiKey.length === 0 && this.baseUrl.indexOf('127.0.0.1') < 0 && this.baseUrl.indexOf('localhost') < 0) {
+    if (!providerIsUsable(this.baseUrl, this.apiKey)) {
       return null;
     }
     const provider = new ProviderJson();
@@ -334,6 +337,17 @@ export class AgentViewModel {
     provider.enable_thinking = this.thinking;
     return provider;
   }
+}
+
+function providerIsUsable(baseUrl: string, apiKey: string): boolean {
+  if (apiKey.trim().length > 0) {
+    return true;
+  }
+  let base = baseUrl.trim().toLowerCase();
+  while (base.endsWith('/')) {
+    base = base.substring(0, base.length - 1);
+  }
+  return base.length > 0 && base !== 'https://api.anthropic.com' && base !== 'http://api.anthropic.com';
 }
 
 function toRow(session: SessionJson): SessionRow {

@@ -252,14 +252,11 @@ async function ensureKey(): Promise<void> {
 
 async function crypt(purpose: number, nonce: Uint8Array, input: Uint8Array,
   aeadTag: Uint8Array | undefined): Promise<Uint8Array> {
-  const options: huks.HuksOptions = {
-    properties: aesProperties(purpose, nonce, undefined),
-    inData: input
-  };
-  const session = await huks.initSession(KEY_ALIAS, options);
-  const updated = await huks.updateSession(session.handle, options);
+  const properties = aesProperties(purpose, nonce, aeadTag);
+  const session = await huks.initSession(KEY_ALIAS, { properties });
+  const updated = await huks.updateSession(session.handle, { properties, inData: input });
   const finished = await huks.finishSession(session.handle, {
-    properties: aesProperties(purpose, nonce, aeadTag),
+    properties,
     inData: new Uint8Array()
   });
   return concatBytes(updated.outData, finished.outData);
