@@ -23,4 +23,6 @@ pub enum ToolError {
     Io(#[from] std::io::Error),
     #[error("image error: {0}")]
     Image(#[from] image::ImageError),
+    #[error("ui tree parse error: {0}")]
+    UiParse(String),
 }

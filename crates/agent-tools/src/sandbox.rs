@@ -92,7 +92,9 @@ impl SandboxFs {
         replacement: &str,
     ) -> Result<usize, ToolError> {
         if target.is_empty() {
-            return Err(ToolError::EditFailed("target string must not be empty".to_owned()));
+            return Err(ToolError::EditFailed(
+                "target string must not be empty".to_owned(),
+            ));
         }
         let current = self.read_text(rel)?;
         let count = current.matches(target).count();
@@ -302,10 +304,20 @@ mod tests {
         fs_tool
             .write_text("notes/todo.md", "buy milk\ncall mom\n")
             .unwrap();
-        assert_eq!(fs_tool.read_text("notes/todo.md").unwrap(), "buy milk\ncall mom\n");
+        assert_eq!(
+            fs_tool.read_text("notes/todo.md").unwrap(),
+            "buy milk\ncall mom\n"
+        );
 
-        fs_tool.edit_text("notes/todo.md", "milk", "coffee").unwrap();
-        assert!(fs_tool.read_text("notes/todo.md").unwrap().contains("coffee"));
+        fs_tool
+            .edit_text("notes/todo.md", "milk", "coffee")
+            .unwrap();
+        assert!(
+            fs_tool
+                .read_text("notes/todo.md")
+                .unwrap()
+                .contains("coffee")
+        );
 
         let list = fs_tool.list_dir("notes", 10).unwrap();
         assert_eq!(list.len(), 1);
@@ -321,9 +333,18 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let fs_tool = SandboxFs::new(dir.path()).unwrap();
 
-        for bad in ["../secret.txt", "a/../../secret.txt", "/etc/passwd", "\\windows\\win.ini", "C:\\temp\\x"] {
+        for bad in [
+            "../secret.txt",
+            "a/../../secret.txt",
+            "/etc/passwd",
+            "\\windows\\win.ini",
+            "C:\\temp\\x",
+        ] {
             assert!(
-                matches!(fs_tool.write_text(bad, "x"), Err(ToolError::SandboxEscape(_))),
+                matches!(
+                    fs_tool.write_text(bad, "x"),
+                    Err(ToolError::SandboxEscape(_))
+                ),
                 "expected escape rejection for {bad}"
             );
             assert!(

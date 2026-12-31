@@ -1,4 +1,8 @@
+# Rust
 /target/
+
+# HarmonyOS / native build outputs
+/build/
 /apps/harmonyos/**/build/
 /apps/harmonyos/**/.hvigor/
 /apps/harmonyos/**/oh_modules/
@@ -6,8 +10,22 @@
 /apps/harmonyos/**/libs/**/*.a
 /apps/android/**/build/
 /apps/android/**/.gradle/
-/build/
+**/.cxx/
+**/node_modules/
 /.mobileagent-dev/
-*.log
+
+# Signing material and secrets. Never commit these.
+.certs/
+.env
+.env.*
+*.p12
+*.p7b
+*.cer
+*.csr
+*.p8
+local.properties
+
+# OS noise
 .DS_Store
 Thumbs.db
+*.log

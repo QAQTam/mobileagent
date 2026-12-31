@@ -1,0 +1,107 @@
+{
+  "attributes": {
+    "accessibilityId": "",
+    "abilityName": "MainAbility",
+    "backgroundColor": "#00000000",
+    "bounds": "[0,0][2800,1840]",
+    "bundleName": "com.example.redacted",
+    "checkable": "false",
+    "checked": "false",
+    "clickable": "false",
+    "description": "",
+    "enabled": "true",
+    "hashcode": "1:1",
+    "hierarchy": "ROOT",
+    "hint": "",
+    "hostWindowId": "0",
+    "id": "",
+    "key": "",
+    "longClickable": "false",
+    "opacity": "1.000000",
+    "origBounds": "[0,0][2800,1840]",
+    "originalText": "",
+    "pagePath": "pages/Index",
+    "scrollable": "false",
+    "selected": "false",
+    "text": "",
+    "type": "root",
+    "visible": "true",
+    "zIndex": "0"
+  },
+  "children": [
+    {
+      "attributes": {
+        "accessibilityId": "1001",
+        "bounds": "[184,1556][298,1670]",
+        "clickable": "true",
+        "description": "Settings",
+        "enabled": "true",
+        "hint": "",
+        "id": "settings_entry",
+        "longClickable": "false",
+        "opacity": "1.000000",
+        "scrollable": "false",
+        "text": "",
+        "type": "Column",
+        "visible": "true"
+      },
+      "children": []
+    },
+    {
+      "attributes": {
+        "accessibilityId": "1002",
+        "bounds": "[1139,536][1324,586]",
+        "clickable": "",
+        "description": "",
+        "enabled": "",
+        "opacity": "1.000000",
+        "originalText": "Thursday",
+        "scrollable": "false",
+        "text": "Thursday",
+        "type": "Text",
+        "visible": "true"
+      },
+      "children": []
+    },
+    {
+      "attributes": {
+        "bounds": "[100,100][400,180]",
+        "clickable": "true",
+        "description": "",
+        "enabled": "true",
+        "opacity": "0.000000",
+        "text": "Hidden overlay",
+        "type": "Stack",
+        "visible": "true"
+      },
+      "children": [
+        {
+          "attributes": {
+            "bounds": "[110,110][200,160]",
+            "clickable": "true",
+            "enabled": "true",
+            "opacity": "1.000000",
+            "text": "Should not label",
+            "type": "Button",
+            "visible": "true"
+          },
+          "children": []
+        }
+      ]
+    },
+    {
+      "attributes": {
+        "bounds": "[200,800][900,900]",
+        "clickable": "true",
+        "description": "",
+        "enabled": "false",
+        "hint": "Search",
+        "opacity": "1",
+        "text": "",
+        "type": "TextInput",
+        "visible": "true"
+      },
+      "children": []
+    }
+  ]
+}

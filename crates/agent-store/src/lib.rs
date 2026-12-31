@@ -69,7 +69,9 @@ impl EventKind {
             "state_change" => Ok(Self::StateChange),
             "usage" => Ok(Self::Usage),
             "compaction_epoch" => Ok(Self::CompactionEpoch),
-            other => Err(StoreError::InvalidState(format!("unknown event_kind: {other}"))),
+            other => Err(StoreError::InvalidState(format!(
+                "unknown event_kind: {other}"
+            ))),
         }
     }
 }
@@ -223,7 +225,13 @@ impl AgentStore {
         tx.execute(
             "INSERT INTO session_events (session_id, seq, event_kind, payload_json, created_at_ms)
              VALUES (?1, ?2, ?3, ?4, ?5)",
-            params![session_id.to_string(), seq, kind.as_str(), payload_json, now],
+            params![
+                session_id.to_string(),
+                seq,
+                kind.as_str(),
+                payload_json,
+                now
+            ],
         )?;
         tx.execute(
             "UPDATE sessions SET next_seq = ?2, updated_at_ms = ?3 WHERE session_id = ?1",
@@ -501,7 +509,11 @@ mod tests {
         let session = store.create_session(Some("Immutable")).unwrap();
 
         let e1 = store
-            .append_event(session.session_id, EventKind::UserMessage, &json!({"text": "hi"}))
+            .append_event(
+                session.session_id,
+                EventKind::UserMessage,
+                &json!({"text": "hi"}),
+            )
             .unwrap();
         let e2 = store
             .append_event(
@@ -513,9 +525,8 @@ mod tests {
         assert_eq!(e1.seq, 1);
         assert_eq!(e2.seq, 2);
 
-        let upd = store.execute_raw_for_test(
-            "UPDATE session_events SET payload_json = '{}' WHERE seq = 1",
-        );
+        let upd = store
+            .execute_raw_for_test("UPDATE session_events SET payload_json = '{}' WHERE seq = 1");
         assert!(upd.is_err(), "UPDATE on session_events must fail");
 
         let del = store.execute_raw_for_test("DELETE FROM session_events WHERE seq = 1");
@@ -534,7 +545,11 @@ mod tests {
             let s = store.create_session(Some("Persist")).unwrap();
             assert!(store.workspace_dir(s.session_id).is_dir());
             store
-                .append_event(s.session_id, EventKind::UserMessage, &json!({"text": "one"}))
+                .append_event(
+                    s.session_id,
+                    EventKind::UserMessage,
+                    &json!({"text": "one"}),
+                )
                 .unwrap();
             store
                 .set_session_state(s.session_id, SessionState::Running)
@@ -557,10 +572,24 @@ mod tests {
         let s = store.create_session(Some("Artifacts")).unwrap();
 
         let a1 = store
-            .save_artifact(s.session_id, b"png-bytes", "png", "image/png", Some(100), Some(200))
+            .save_artifact(
+                s.session_id,
+                b"png-bytes",
+                "png",
+                "image/png",
+                Some(100),
+                Some(200),
+            )
             .unwrap();
         let a2 = store
-            .save_artifact(s.session_id, b"png-bytes", "png", "image/png", Some(100), Some(200))
+            .save_artifact(
+                s.session_id,
+                b"png-bytes",
+                "png",
+                "image/png",
+                Some(100),
+                Some(200),
+            )
             .unwrap();
         assert_eq!(a1.sha256, a2.sha256);
         assert_eq!(a1.path, a2.path);

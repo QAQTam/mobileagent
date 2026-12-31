@@ -221,12 +221,31 @@ pub enum Command {
     },
 }
 
+/// One immutable `session_events` row returned by `Query::ListEvents`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SessionEventRecord {
+    pub session_id: Uuid,
+    pub seq: u64,
+    pub kind: String,
+    pub payload: serde_json::Value,
+    pub created_at_ms: i64,
+}
+
 /// Lightweight synchronous read queries executed via `agent_query`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Query {
     Ping,
     ListSessions,
+    /// Read-only page of append-only session events. `after_seq` is exclusive.
+    ListEvents {
+        session_id: Uuid,
+        #[serde(default)]
+        after_seq: u64,
+        /// `None` or `0` selects the default page size. The core caps the value.
+        #[serde(default)]
+        limit: Option<u32>,
+    },
 }
 
 /// Response returned by `agent_query`.
@@ -239,6 +258,10 @@ pub enum QueryResponse {
     },
     Sessions {
         sessions: Vec<SessionSummary>,
+    },
+    Events {
+        session_id: Uuid,
+        events: Vec<SessionEventRecord>,
     },
     Error {
         code: String,
@@ -345,6 +368,16 @@ mod tests {
         let _: InitConfig = serde_json::from_value(parsed["init_config"].clone()).unwrap();
         let _: Command = serde_json::from_value(parsed["create_session_command"].clone()).unwrap();
         let _: Query = serde_json::from_value(parsed["ping_query"].clone()).unwrap();
+        let list_events: Query =
+            serde_json::from_value(parsed["list_events_query"].clone()).unwrap();
+        assert!(matches!(
+            list_events,
+            Query::ListEvents {
+                after_seq: 0,
+                limit: Some(50),
+                ..
+            }
+        ));
         let _: AgentEvent = serde_json::from_value(parsed["host_tool_event"].clone()).unwrap();
     }
 }

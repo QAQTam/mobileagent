@@ -2,9 +2,9 @@
 
 use std::io::Cursor;
 
+use image::GenericImageView;
 use image::codecs::jpeg::JpegEncoder;
 use image::imageops::FilterType;
-use image::GenericImageView;
 
 use crate::ToolError;
 
@@ -40,7 +40,8 @@ pub fn process_screenshot(
     let (width, height) = resized.dimensions();
     let rgb = resized.to_rgb8();
     let mut out = Vec::new();
-    let mut encoder = JpegEncoder::new_with_quality(Cursor::new(&mut out), jpeg_quality.clamp(10, 95));
+    let mut encoder =
+        JpegEncoder::new_with_quality(Cursor::new(&mut out), jpeg_quality.clamp(10, 95));
     encoder.encode_image(&rgb)?;
 
     Ok(ProcessedImage {

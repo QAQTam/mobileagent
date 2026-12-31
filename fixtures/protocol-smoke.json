@@ -21,6 +21,12 @@
   "ping_query": {
     "type": "ping"
   },
+  "list_events_query": {
+    "type": "list_events",
+    "session_id": "00000000-0000-0000-0000-000000000000",
+    "after_seq": 0,
+    "limit": 50
+  },
   "host_tool_event": {
     "type": "host_tool_requested",
     "session_id": "00000000-0000-0000-0000-000000000000",

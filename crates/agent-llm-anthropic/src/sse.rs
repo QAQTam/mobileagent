@@ -145,12 +145,21 @@ impl SseMessageAssembler {
                 }
             }
             "content_block_start" => {
-                let idx = value.get("index").and_then(serde_json::Value::as_u64).unwrap_or(0) as usize;
+                let idx = value
+                    .get("index")
+                    .and_then(serde_json::Value::as_u64)
+                    .unwrap_or(0) as usize;
                 let block = value.get("content_block").cloned().unwrap_or_default();
-                let btype = block.get("type").and_then(serde_json::Value::as_str).unwrap_or("");
+                let btype = block
+                    .get("type")
+                    .and_then(serde_json::Value::as_str)
+                    .unwrap_or("");
                 match btype {
                     "text" => {
-                        let initial = block.get("text").and_then(serde_json::Value::as_str).unwrap_or("");
+                        let initial = block
+                            .get("text")
+                            .and_then(serde_json::Value::as_str)
+                            .unwrap_or("");
                         if !initial.is_empty() {
                             on_delta(StreamDelta::Text(initial.to_owned()));
                         }
@@ -215,11 +224,17 @@ impl SseMessageAssembler {
                 }
             }
             "content_block_delta" => {
-                let idx = value.get("index").and_then(serde_json::Value::as_u64).unwrap_or(0) as usize;
+                let idx = value
+                    .get("index")
+                    .and_then(serde_json::Value::as_u64)
+                    .unwrap_or(0) as usize;
                 let Some(delta) = value.get("delta") else {
                     return Ok(());
                 };
-                let dtype = delta.get("type").and_then(serde_json::Value::as_str).unwrap_or("");
+                let dtype = delta
+                    .get("type")
+                    .and_then(serde_json::Value::as_str)
+                    .unwrap_or("");
                 if let Some(block) = self.open_blocks.get_mut(&idx) {
                     match (dtype, block) {
                         ("text_delta", PartialBlock::Text(buf)) => {
@@ -229,18 +244,25 @@ impl SseMessageAssembler {
                             }
                         }
                         ("thinking_delta", PartialBlock::Thinking { thinking, .. }) => {
-                            if let Some(t) = delta.get("thinking").and_then(serde_json::Value::as_str) {
+                            if let Some(t) =
+                                delta.get("thinking").and_then(serde_json::Value::as_str)
+                            {
                                 thinking.push_str(t);
                                 on_delta(StreamDelta::Thinking(t.to_owned()));
                             }
                         }
                         ("signature_delta", PartialBlock::Thinking { signature, .. }) => {
-                            if let Some(s) = delta.get("signature").and_then(serde_json::Value::as_str) {
+                            if let Some(s) =
+                                delta.get("signature").and_then(serde_json::Value::as_str)
+                            {
                                 signature.push_str(s);
                             }
                         }
                         ("input_json_delta", PartialBlock::ToolUse { json_buf, .. }) => {
-                            if let Some(p) = delta.get("partial_json").and_then(serde_json::Value::as_str) {
+                            if let Some(p) = delta
+                                .get("partial_json")
+                                .and_then(serde_json::Value::as_str)
+                            {
                                 json_buf.push_str(p);
                             }
                         }
@@ -249,7 +271,10 @@ impl SseMessageAssembler {
                 }
             }
             "content_block_stop" => {
-                let idx = value.get("index").and_then(serde_json::Value::as_u64).unwrap_or(0) as usize;
+                let idx = value
+                    .get("index")
+                    .and_then(serde_json::Value::as_u64)
+                    .unwrap_or(0) as usize;
                 self.close_block(idx)?;
             }
             "message_delta" => {
@@ -356,7 +381,9 @@ mod tests {
 
         // Feed in small odd chunks to verify line/UTF-8 buffering across boundaries.
         for chunk in fixture.as_bytes().chunks(17) {
-            assembler.push_bytes(chunk, &mut |d| deltas.push(d)).unwrap();
+            assembler
+                .push_bytes(chunk, &mut |d| deltas.push(d))
+                .unwrap();
         }
         let resp = assembler.finish(&mut |d| deltas.push(d)).unwrap();
 

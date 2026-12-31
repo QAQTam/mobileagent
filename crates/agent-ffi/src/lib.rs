@@ -106,11 +106,7 @@ impl EventSink for CallbackSink {
             // SAFETY: host guarantees `user_data` stays valid until `agent_destroy` returns,
             // and the read lock ensures `close()` waits for any active callback to return.
             unsafe {
-                (target.cb)(
-                    target.user_data as *mut c_void,
-                    bytes.as_ptr(),
-                    bytes.len(),
-                );
+                (target.cb)(target.user_data as *mut c_void, bytes.as_ptr(), bytes.len());
             }
         }
     }
@@ -327,6 +323,17 @@ impl AgentEngine {
                     message: err.to_string(),
                 },
             },
+            Query::ListEvents {
+                session_id,
+                after_seq,
+                limit,
+            } => match self.manager.list_events(session_id, after_seq, limit) {
+                Ok(events) => QueryResponse::Events { session_id, events },
+                Err(err) => QueryResponse::Error {
+                    code: "list_events_failed".to_owned(),
+                    message: err.to_string(),
+                },
+            },
         }
     }
 
@@ -505,18 +512,21 @@ mod tests {
         let rc = unsafe { agent_dispatch(engine, create_cmd.as_ptr(), create_cmd.len()) };
         assert_eq!(rc, AGENT_OK);
 
-        let evt_json = rx.recv_timeout(Duration::from_secs(3)).expect("event received");
+        let evt_json = rx
+            .recv_timeout(Duration::from_secs(3))
+            .expect("event received");
         let evt: AgentEvent = serde_json::from_str(&evt_json).unwrap();
-        match evt {
+        let session_id = match &evt {
             AgentEvent::SessionCreated {
                 request_id,
                 session,
             } => {
                 assert_eq!(request_id.as_deref(), Some("r1"));
                 assert_eq!(session.title, "Smoke");
+                session.session_id
             }
             other => panic!("unexpected event: {other:?}"),
-        }
+        };
 
         let list = br#"{"type":"list_sessions"}"#;
         let list_out = unsafe { agent_query(engine, list.as_ptr(), list.len()) };
@@ -527,6 +537,22 @@ mod tests {
         };
         unsafe { agent_bytes_free(list_out) };
         assert!(list_json.contains("Smoke"));
+
+        let events_query = serde_json::json!({
+            "type": "list_events",
+            "session_id": session_id,
+            "after_seq": 0
+        })
+        .to_string();
+        let events_out = unsafe { agent_query(engine, events_query.as_ptr(), events_query.len()) };
+        let events_json = unsafe {
+            std::str::from_utf8(slice::from_raw_parts(events_out.ptr, events_out.len))
+                .unwrap()
+                .to_owned()
+        };
+        unsafe { agent_bytes_free(events_out) };
+        assert!(events_json.contains(r#""type":"events""#));
+        assert!(events_json.contains(r#""events":[]"#));
 
         unsafe { agent_destroy(engine) };
         unsafe { drop(Box::from_raw(tx_ptr)) };

@@ -13,12 +13,15 @@ use agent_llm_anthropic::{
     ToolResultContent,
 };
 use agent_proto::{
-    AgentEvent, ArtifactRef, DeviceAction, InitConfig, SessionState, SessionSummary,
+    AgentEvent, ArtifactRef, DeviceAction, InitConfig, SessionEventRecord, SessionState,
+    SessionSummary,
 };
 use agent_store::{AgentStore, EventKind, StoreError, StoredEvent};
 use agent_tools::media::{DEFAULT_JPEG_QUALITY, DEFAULT_MAX_LONG_EDGE, process_screenshot};
 use agent_tools::sandbox::SandboxFs;
-use agent_tools::ui_tree::{RawUiNode, UiLabelMap, normalize_ui_tree, render_compact_tree};
+use agent_tools::ui_tree::{
+    UiLabelMap, coerce_host_ui_tree, normalize_ui_tree, render_compact_tree,
+};
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as BASE64_STANDARD;
 use serde_json::{Value, json};
@@ -32,6 +35,8 @@ pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 const DEFAULT_MAX_TOKENS: u32 = 4096;
 const DEFAULT_THINKING_BUDGET: u32 = 1024;
 const DEFAULT_MAX_AGENT_STEPS: usize = 16;
+const DEFAULT_LIST_EVENTS_LIMIT: usize = 200;
+const MAX_LIST_EVENTS_LIMIT: usize = 500;
 
 #[derive(Debug, Error)]
 pub enum CoreError {
@@ -68,9 +73,7 @@ impl LlmBackend for AnthropicClient {
         cancel: &'a CancellationToken,
         on_delta: &'a mut (dyn FnMut(StreamDelta) + Send),
     ) -> BoxFuture<'a, Result<MessagesResponse, LlmError>> {
-        Box::pin(async move {
-            self.stream_message(request, cancel, |d| on_delta(d)).await
-        })
+        Box::pin(async move { self.stream_message(request, cancel, |d| on_delta(d)).await })
     }
 
     fn enable_prompt_caching(&self) -> bool {
@@ -192,8 +195,9 @@ pub fn default_tool_definitions() -> Vec<ToolDefinition> {
         },
         ToolDefinition {
             name: "mobile_observe".to_owned(),
-            description: "Capture current screen and accessibility tree normalized into @eN labels."
-                .to_owned(),
+            description:
+                "Capture current screen and accessibility tree normalized into @eN labels."
+                    .to_owned(),
             input_schema: json!({
                 "type": "object",
                 "properties": {
@@ -254,7 +258,11 @@ impl SessionManager {
     ) -> Result<Self, CoreError> {
         let store = AgentStore::open(&config.app_data_dir)?;
         let llm = match &config.default_provider {
-            Some(p) if !p.api_key.is_empty() || p.base_url.contains("localhost") || p.base_url.contains("127.0.0.1") => {
+            Some(p)
+                if !p.api_key.is_empty()
+                    || p.base_url.contains("localhost")
+                    || p.base_url.contains("127.0.0.1") =>
+            {
                 Some(Arc::new(AnthropicClient::new(p.clone())?) as Arc<dyn LlmBackend>)
             }
             _ => None,
@@ -307,6 +315,33 @@ impl SessionManager {
 
     pub fn list_sessions(&self) -> Result<Vec<SessionSummary>, CoreError> {
         Ok(self.store.list_sessions()?)
+    }
+
+    /// Returns a page of immutable session events. `after_seq` is exclusive.
+    pub fn list_events(
+        &self,
+        session_id: Uuid,
+        after_seq: u64,
+        limit: Option<u32>,
+    ) -> Result<Vec<SessionEventRecord>, CoreError> {
+        let _ = self.store.get_session(session_id)?;
+        let requested = limit.unwrap_or(0) as usize;
+        let limit = if requested == 0 {
+            DEFAULT_LIST_EVENTS_LIMIT
+        } else {
+            requested.min(MAX_LIST_EVENTS_LIMIT)
+        };
+        let rows = self.store.list_events(session_id, after_seq, limit)?;
+        Ok(rows
+            .into_iter()
+            .map(|event| SessionEventRecord {
+                session_id: event.session_id,
+                seq: event.seq,
+                kind: event.kind.as_str().to_owned(),
+                payload: event.payload,
+                created_at_ms: event.created_at_ms,
+            })
+            .collect())
     }
 
     pub fn cancel_turn(&self, session_id: Uuid) {
@@ -443,9 +478,11 @@ impl SessionManager {
                 "stop_reason": resp.stop_reason,
                 "usage": resp.usage,
             });
-            let stored = self
-                .store
-                .append_event(session_id, EventKind::AssistantMessage, &assistant_payload)?;
+            let stored = self.store.append_event(
+                session_id,
+                EventKind::AssistantMessage,
+                &assistant_payload,
+            )?;
             self.sink.emit(AgentEvent::UsageUpdated {
                 session_id,
                 seq: stored.seq,
@@ -505,8 +542,14 @@ impl SessionManager {
                     Err(err) => (vec![json!({"type": "text", "text": err})], true),
                 }
             }
-            "mobile_observe" => self.run_mobile_observe(session_id, call_id, input, cancel).await,
-            "mobile_action" => self.run_mobile_action(session_id, call_id, input, cancel).await,
+            "mobile_observe" => {
+                self.run_mobile_observe(session_id, call_id, input, cancel)
+                    .await
+            }
+            "mobile_action" => {
+                self.run_mobile_action(session_id, call_id, input, cancel)
+                    .await
+            }
             other => (
                 vec![json!({"type": "text", "text": format!("unknown tool: {other}")})],
                 true,
@@ -543,15 +586,19 @@ impl SessionManager {
                 .await
             {
                 Ok(val) => {
-                    if let Ok(raw_node) = serde_json::from_value::<RawUiNode>(val.clone()) {
-                        let (normalized, label_map) = normalize_ui_tree(&raw_node);
-                        let compact = render_compact_tree(&normalized);
-                        if let Ok(mut cache) = self.ui_labels.lock() {
-                            cache.insert(session_id, label_map);
+                    match coerce_host_ui_tree(&val) {
+                        Ok(raw_node) => {
+                            let (normalized, label_map) = normalize_ui_tree(&raw_node);
+                            let compact = render_compact_tree(&normalized);
+                            if let Ok(mut cache) = self.ui_labels.lock() {
+                                cache.insert(session_id, label_map);
+                            }
+                            blocks.push(json!({"type": "text", "text": compact}));
                         }
-                        blocks.push(json!({"type": "text", "text": compact}));
-                    } else {
-                        blocks.push(json!({"type": "text", "text": val.to_string()}));
+                        Err(err) => {
+                            had_error = true;
+                            blocks.push(json!({"type": "text", "text": format!("ui_tree parse error: {err}")}));
+                        }
                     }
                 }
                 Err(err) => {
@@ -577,7 +624,8 @@ impl SessionManager {
                 }
                 Err(err) => {
                     had_error = true;
-                    blocks.push(json!({"type": "text", "text": format!("screenshot error: {err}")}));
+                    blocks
+                        .push(json!({"type": "text", "text": format!("screenshot error: {err}")}));
                 }
             }
         }
@@ -592,7 +640,8 @@ impl SessionManager {
     fn ingest_screenshot(&self, session_id: Uuid, payload: &Value) -> Option<ArtifactRef> {
         let path_str = payload.get("path").and_then(Value::as_str)?;
         let raw = std::fs::read(path_str).ok()?;
-        let processed = process_screenshot(&raw, DEFAULT_MAX_LONG_EDGE, DEFAULT_JPEG_QUALITY).ok()?;
+        let processed =
+            process_screenshot(&raw, DEFAULT_MAX_LONG_EDGE, DEFAULT_JPEG_QUALITY).ok()?;
         self.store
             .save_artifact(
                 session_id,
@@ -671,11 +720,10 @@ impl SessionManager {
 
         let final_res = match (primary, &action) {
             (Err(err), DeviceAction::ClickNode { node_id }) => {
-                let fallback_pt = self
-                    .ui_labels
-                    .lock()
-                    .ok()
-                    .and_then(|cache| cache.get(&session_id).and_then(|m| m.center_point(node_id)));
+                let fallback_pt =
+                    self.ui_labels.lock().ok().and_then(|cache| {
+                        cache.get(&session_id).and_then(|m| m.center_point(node_id))
+                    });
                 if let Some((x, y)) = fallback_pt {
                     let tap_call = format!("{call_id}:tap_fallback");
                     self.host
@@ -696,7 +744,10 @@ impl SessionManager {
         self.emit_state(session_id, SessionState::Running);
 
         match final_res {
-            Ok(val) => (vec![json!({"type": "text", "text": val.to_string()})], false),
+            Ok(val) => (
+                vec![json!({"type": "text", "text": val.to_string()})],
+                false,
+            ),
             Err(err) => (vec![json!({"type": "text", "text": err})], true),
         }
     }
@@ -735,7 +786,9 @@ fn run_sandbox_tool(workspace: &Path, name: &str, input: &Value) -> Result<Strin
                 .get("content")
                 .and_then(Value::as_str)
                 .ok_or("missing content")?;
-            let written = fs_tool.write_text(path, content).map_err(|e| e.to_string())?;
+            let written = fs_tool
+                .write_text(path, content)
+                .map_err(|e| e.to_string())?;
             Ok(format!("wrote {written} bytes to {path}"))
         }
         "fs_edit" => {
@@ -799,7 +852,9 @@ pub fn build_messages_from_events(events: &[StoredEvent]) -> Vec<Message> {
                     push_message(
                         &mut messages,
                         Role::User,
-                        vec![ContentBlock::text(format!("[Compaction Summary]\n{summary}"))],
+                        vec![ContentBlock::text(format!(
+                            "[Compaction Summary]\n{summary}"
+                        ))],
                     );
                 }
             }
@@ -823,7 +878,8 @@ pub fn build_messages_from_events(events: &[StoredEvent]) -> Vec<Message> {
             }
             EventKind::AssistantMessage => {
                 if let Some(raw_blocks) = event.payload.get("content")
-                    && let Ok(blocks) = serde_json::from_value::<Vec<ContentBlock>>(raw_blocks.clone())
+                    && let Ok(blocks) =
+                        serde_json::from_value::<Vec<ContentBlock>>(raw_blocks.clone())
                     && !blocks.is_empty()
                 {
                     push_message(&mut messages, Role::Assistant, blocks);
@@ -906,6 +962,7 @@ fn load_artifact_image_block(artifact: &ArtifactRef) -> Option<ContentBlock> {
 mod tests {
     use super::*;
     use agent_proto::{Bounds, TokenUsage};
+    use agent_tools::ui_tree::RawUiNode;
     use std::collections::VecDeque;
 
     struct ScriptedLlm {
@@ -968,7 +1025,12 @@ mod tests {
                         role: "Button".to_owned(),
                         text: Some("OK".to_owned()),
                         content_desc: None,
-                        bounds: Bounds { left: 100, top: 200, right: 300, bottom: 400 },
+                        bounds: Bounds {
+                            left: 100,
+                            top: 200,
+                            right: 300,
+                            bottom: 400,
+                        },
                         visible: true,
                         enabled: true,
                         clickable: true,
@@ -1068,7 +1130,13 @@ mod tests {
             fail_semantic_click: true,
         });
         let sink = Arc::new(CollectSink(Mutex::new(Vec::new())));
-        let manager = Arc::new(SessionManager::new(store, Some(llm), host.clone(), sink.clone(), false));
+        let manager = Arc::new(SessionManager::new(
+            store,
+            Some(llm),
+            host.clone(),
+            sink.clone(),
+            false,
+        ));
 
         let s = manager.create_session(None, Some("LoopTest")).unwrap();
         let handle = manager
@@ -1076,10 +1144,9 @@ mod tests {
             .unwrap();
         handle.await.unwrap();
 
-        let memo = std::fs::read_to_string(
-            manager.store().workspace_dir(s.session_id).join("memo.txt"),
-        )
-        .unwrap();
+        let memo =
+            std::fs::read_to_string(manager.store().workspace_dir(s.session_id).join("memo.txt"))
+                .unwrap();
         assert_eq!(memo, "hello mobile");
 
         let actions = host.actions.lock().unwrap();

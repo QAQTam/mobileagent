@@ -1,7 +1,10 @@
-//! Desktop debugging shell and deterministic multi-session demo runner for M1.
+//! Desktop debugging shell, deterministic demo, and PC-side HarmonyOS hdc driver.
+
+mod hdc_driver;
 
 use std::collections::VecDeque;
 use std::env;
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
 use agent_core::{BoxFuture, EventSink, HostBridge, LlmBackend, SessionManager};
@@ -10,7 +13,11 @@ use agent_llm_anthropic::{
 };
 use agent_proto::{AgentEvent, AuthMode, Bounds, DeviceAction, ProviderConfig, TokenUsage};
 use agent_store::AgentStore;
-use agent_tools::ui_tree::RawUiNode;
+use agent_tools::media::{DEFAULT_JPEG_QUALITY, DEFAULT_MAX_LONG_EDGE, process_screenshot};
+use agent_tools::ui_tree::{
+    RawUiNode, coerce_host_ui_tree, normalize_ui_tree, render_compact_tree,
+};
+use hdc_driver::{HdcDriver, default_hdc_bin};
 use serde_json::{Value, json};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
@@ -20,7 +27,10 @@ impl EventSink for StdoutSink {
     fn emit(&self, event: AgentEvent) {
         match event {
             AgentEvent::SessionCreated { session, .. } => {
-                println!("[session] created {} ({})", session.title, session.session_id);
+                println!(
+                    "[session] created {} ({})",
+                    session.title, session.session_id
+                );
             }
             AgentEvent::AssistantThinkingDelta { delta, .. } => {
                 print!("[thinking] {delta}");
@@ -64,7 +74,12 @@ impl HostBridge for FakeDeviceDriver {
                     role: "Column".to_owned(),
                     text: None,
                     content_desc: None,
-                    bounds: Bounds { left: 0, top: 0, right: 1080, bottom: 2400 },
+                    bounds: Bounds {
+                        left: 0,
+                        top: 0,
+                        right: 1080,
+                        bottom: 2400,
+                    },
                     visible: true,
                     enabled: true,
                     clickable: false,
@@ -74,7 +89,12 @@ impl HostBridge for FakeDeviceDriver {
                         role: "Button".to_owned(),
                         text: Some("Open Settings".to_owned()),
                         content_desc: None,
-                        bounds: Bounds { left: 80, top: 880, right: 1000, bottom: 1020 },
+                        bounds: Bounds {
+                            left: 80,
+                            top: 880,
+                            right: 1000,
+                            bottom: 1020,
+                        },
                         visible: true,
                         enabled: true,
                         clickable: true,
@@ -155,15 +175,35 @@ impl LlmBackend for DemoLlm {
 #[tokio::main]
 async fn main() {
     let args: Vec<String> = env::args().collect();
-    let data_dir = args
-        .windows(2)
-        .find(|w| w[0] == "--data-dir")
-        .map(|w| w[1].clone())
-        .unwrap_or_else(|| ".mobileagent-dev".to_owned());
+    let data_dir = arg_value(&args, "--data-dir").unwrap_or_else(|| ".mobileagent-dev".to_owned());
     let demo_mode = args.iter().any(|a| a == "--demo");
+    let hdc_mode = args.iter().any(|a| a == "--hdc" || a == "--hdc-probe");
 
     let store = AgentStore::open(&data_dir).expect("open AgentStore");
-    let host = Arc::new(FakeDeviceDriver);
+    let hdc_driver = if hdc_mode {
+        let bin = arg_value(&args, "--hdc-bin")
+            .map(PathBuf::from)
+            .unwrap_or_else(default_hdc_bin);
+        let scratch = PathBuf::from(&data_dir).join("hdc");
+        Some(
+            HdcDriver::connect(bin, arg_value(&args, "--hdc-target").as_deref(), scratch)
+                .expect("connect hdc"),
+        )
+    } else {
+        None
+    };
+    if args.iter().any(|a| a == "--hdc-probe") {
+        let driver = hdc_driver.expect("hdc probe driver");
+        run_hdc_probe(&driver);
+        return;
+    }
+    let host: Arc<dyn HostBridge> = match hdc_driver {
+        Some(driver) => {
+            println!("[hdc] target {}", driver.target());
+            Arc::new(driver)
+        }
+        None => Arc::new(FakeDeviceDriver),
+    };
     let sink = Arc::new(StdoutSink);
 
     let llm: Arc<dyn LlmBackend> = if demo_mode {
@@ -232,10 +272,8 @@ async fn main() {
     } else {
         let base_url = env::var("ANTHROPIC_BASE_URL")
             .unwrap_or_else(|_| "https://api.anthropic.com".to_owned());
-        let api_key = env::var("ANTHROPIC_API_KEY")
-            .expect("set ANTHROPIC_API_KEY or pass --demo");
-        let model = env::var("ANTHROPIC_MODEL")
-            .unwrap_or_else(|_| "claude-sonnet-4-5".to_owned());
+        let api_key = env::var("ANTHROPIC_API_KEY").expect("set ANTHROPIC_API_KEY or pass --demo");
+        let model = env::var("ANTHROPIC_MODEL").unwrap_or_else(|_| "claude-sonnet-4-5".to_owned());
         let auth_mode = match env::var("ANTHROPIC_AUTH_MODE").as_deref() {
             Ok("bearer") => AuthMode::Bearer,
             _ => AuthMode::XApiKey,
@@ -253,22 +291,94 @@ async fn main() {
         Arc::new(AnthropicClient::new(cfg).expect("init AnthropicClient"))
     };
 
-    let manager = Arc::new(SessionManager::new(store, Some(llm), host, sink, false));
+    let manager = Arc::new(SessionManager::new(store, Some(llm), host, sink, hdc_mode));
     let session = manager
         .create_session(Some("cli-1".to_owned()), Some("CLI Session"))
         .expect("create session");
     let prompt = if demo_mode {
         "Open Settings and record the plan.".to_owned()
     } else {
-        args.iter()
-            .skip(1)
-            .filter(|a| !a.starts_with("--"))
-            .cloned()
-            .collect::<Vec<_>>()
-            .join(" ")
+        positional_args(&args).join(" ")
     };
     let handle = manager
         .start_turn(session.session_id, prompt, vec![])
         .expect("start turn");
     handle.await.expect("join turn");
+}
+
+fn arg_value(args: &[String], name: &str) -> Option<String> {
+    args.windows(2)
+        .find(|pair| pair[0] == name)
+        .map(|pair| pair[1].clone())
+}
+
+fn positional_args(args: &[String]) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut skip_value = false;
+    for arg in args.iter().skip(1) {
+        if skip_value {
+            skip_value = false;
+            continue;
+        }
+        if arg == "--data-dir" || arg == "--hdc-bin" || arg == "--hdc-target" {
+            skip_value = true;
+            continue;
+        }
+        if arg.starts_with("--") {
+            continue;
+        }
+        out.push(arg.clone());
+    }
+    out
+}
+
+fn run_hdc_probe(driver: &HdcDriver) {
+    println!("[hdc] target {}", driver.target());
+    let tree = driver.dump_ui_tree().expect("dump ui tree");
+    let raw = coerce_host_ui_tree(&tree).expect("parse uitest tree");
+    let (nodes, labels) = normalize_ui_tree(&raw);
+    let compact = render_compact_tree(&nodes);
+    let lines: Vec<&str> = compact.lines().collect();
+    println!("[hdc] labels={} lines={}", labels.len(), lines.len());
+    for line in lines.iter().take(12) {
+        println!("{line}");
+    }
+    let shot = driver.capture_screen().expect("capture screen");
+    let path = shot
+        .get("path")
+        .and_then(|v| v.as_str())
+        .expect("screenshot path");
+    let bytes = std::fs::read(path).expect("read screenshot");
+    let processed =
+        process_screenshot(&bytes, DEFAULT_MAX_LONG_EDGE, DEFAULT_JPEG_QUALITY).expect("scale");
+    println!(
+        "[hdc] screenshot {} bytes -> {}x{} jpeg {} bytes ({path})",
+        bytes.len(),
+        processed.width,
+        processed.height,
+        processed.bytes.len()
+    );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::positional_args;
+
+    #[test]
+    fn positional_args_skip_flag_values() {
+        let args = [
+            "agent-cli",
+            "--data-dir",
+            "C:/tmp/data",
+            "--hdc",
+            "--hdc-target",
+            "SERIAL",
+            "open",
+            "settings",
+        ]
+        .into_iter()
+        .map(str::to_owned)
+        .collect::<Vec<_>>();
+        assert_eq!(positional_args(&args), vec!["open", "settings"]);
+    }
 }
