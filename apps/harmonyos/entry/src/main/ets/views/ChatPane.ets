@@ -1,5 +1,6 @@
 import { textChunks } from '../utils/TextChunks';
 import { AgentViewModel, ChatLine } from '../viewmodel/AgentViewModel';
+import { MarkdownBody } from './MarkdownBody';
 
 @Component
 export struct ChatPane {
@@ -93,48 +94,38 @@ export struct ChatPane {
 
   @Builder
   userCard(text: string) {
-    Row() {
-      Column() {
-        Text('You')
-          .fontSize(11)
-          .fontColor($r('app.color.accent'))
-        this.wrappedText(text, 15, $r('app.color.text_primary'))
-      }
-      .alignItems(HorizontalAlign.Start)
-      .width('72%')
-      .padding(12)
-      .borderRadius(12)
-      .backgroundColor($r('app.color.chat_user'))
+    Column() {
+      Text('You')
+        .fontSize(12)
+        .fontColor($r('app.color.accent'))
+      this.wrappedText(text, 15, $r('app.color.text_primary'))
     }
     .width('100%')
-    .justifyContent(FlexAlign.End)
+    .alignItems(HorizontalAlign.Start)
+    .margin({ top: 12 })
   }
 
   @Builder
   assistantText(text: string) {
     Column() {
-      this.wrappedText(text, 15, $r('app.color.text_primary'))
+      MarkdownBody({ text: text })
     }
     .width('100%')
     .alignItems(HorizontalAlign.Start)
-    .padding(12)
-    .borderRadius(12)
-    .backgroundColor($r('app.color.chat_assistant'))
+    .margin({ top: 12 })
   }
 
   @Builder
   thinkingBlock(text: string) {
     Column() {
       Text('Thinking')
-        .fontSize(11)
+        .fontSize(12)
         .fontColor($r('app.color.text_secondary'))
       this.wrappedText(text, 13, $r('app.color.text_secondary'))
     }
     .width('100%')
     .alignItems(HorizontalAlign.Start)
-    .padding(12)
-    .borderRadius(12)
-    .backgroundColor($r('app.color.chat_thinking'))
+    .margin({ top: 12 })
   }
 
   @Builder
@@ -162,9 +153,7 @@ export struct ChatPane {
       .width('100%')
       .wordBreak(WordBreak.BREAK_ALL)
       .copyOption(CopyOptions.InApp)
-      .padding(12)
-      .borderRadius(12)
-      .backgroundColor(error ? $r('app.color.chat_result_error') : $r('app.color.chat_tool'))
+      .margin({ top: 8 })
   }
 
   @Builder
@@ -310,7 +299,7 @@ struct StreamingTurn {
       if (this.vm.liveThinking.length > 0) {
         Column() {
           Text('Thinking')
-            .fontSize(11)
+            .fontSize(12)
             .fontColor($r('app.color.text_secondary'))
           Text(this.vm.liveThinking)
             .fontSize(13)
@@ -322,9 +311,7 @@ struct StreamingTurn {
         }
         .width('100%')
         .alignItems(HorizontalAlign.Start)
-        .padding(12)
-        .borderRadius(12)
-        .backgroundColor($r('app.color.chat_thinking'))
+        .margin({ top: 12 })
       }
       if (this.vm.liveText.length > 0) {
         Column() {
@@ -337,10 +324,7 @@ struct StreamingTurn {
         }
         .width('100%')
         .alignItems(HorizontalAlign.Start)
-        .padding(12)
-        .margin({ top: this.vm.liveThinking.length > 0 ? 12 : 0 })
-        .borderRadius(12)
-        .backgroundColor($r('app.color.chat_assistant'))
+        .margin({ top: 12 })
       }
     }
     .width('100%')
