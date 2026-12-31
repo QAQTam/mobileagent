@@ -1,12 +1,13 @@
-//! Thin C ABI wrapping the Rust agent runtime as a `staticlib`.
+//! Thin C ABI wrapping the Rust `agent-core` `SessionManager` as a `staticlib`.
 //!
 //! Safety contract (see ADR-0001):
 //! - No panics may cross `extern "C"`; every exported entry uses `catch_unwind`.
 //! - `AgentEventCb` pointers are valid ONLY for the duration of the synchronous call.
 //!   Native callers (C++ N-API / JNI) must copy bytes before queueing onto UI threads.
-//! - `agent_destroy` clears the callback sink under a write lock and shuts down the
-//!   Tokio runtime before returning, preventing post-destroy callbacks.
+//! - `agent_destroy` clears the callback sink under a write lock, cancels active turns,
+//!   and shuts down the Tokio runtime before returning, preventing post-destroy callbacks.
 
+use std::collections::HashMap;
 use std::ffi::{CStr, c_char, c_void};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::ptr;
@@ -14,11 +15,14 @@ use std::slice;
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::Duration;
 
+use agent_core::{BoxFuture, EventSink, HostBridge, SessionManager};
 use agent_proto::{
-    AgentEvent, Command, InitConfig, PROTOCOL_VERSION, Query, QueryResponse, SessionState,
-    SessionSummary,
+    AgentEvent, Command, DeviceAction, InitConfig, PROTOCOL_VERSION, Query, QueryResponse,
 };
+use serde_json::Value;
 use tokio::runtime::{Builder as RuntimeBuilder, Runtime};
+use tokio::sync::oneshot;
+use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 pub const AGENT_OK: i32 = 0;
@@ -31,7 +35,8 @@ pub const AGENT_ERR_PANIC: i32 = -1;
 /// Callback invoked from Rust worker threads to push UTF-8 JSON events to the host.
 ///
 /// The `ptr` buffer is valid only during the synchronous invocation.
-pub type AgentEventCb = Option<unsafe extern "C" fn(user_data: *mut c_void, ptr: *const u8, len: usize)>;
+pub type AgentEventCb =
+    Option<unsafe extern "C" fn(user_data: *mut c_void, ptr: *const u8, len: usize)>;
 
 /// Owned byte buffer returned by `agent_query`. Must be released with `agent_bytes_free`.
 #[repr(C)]
@@ -67,7 +72,6 @@ struct CallbackTarget {
     user_data: usize,
 }
 
-// Guarded by RwLock: clearing on destroy guarantees no callbacks execute after `agent_destroy`.
 struct CallbackSink {
     target: RwLock<Option<CallbackTarget>>,
 }
@@ -83,8 +87,16 @@ impl CallbackSink {
         }
     }
 
-    fn emit_json(&self, event: &AgentEvent) {
-        let Ok(bytes) = serde_json::to_vec(event) else {
+    fn close(&self) {
+        if let Ok(mut guard) = self.target.write() {
+            *guard = None;
+        }
+    }
+}
+
+impl EventSink for CallbackSink {
+    fn emit(&self, event: AgentEvent) {
+        let Ok(bytes) = serde_json::to_vec(&event) else {
             return;
         };
         let Ok(guard) = self.target.read() else {
@@ -92,7 +104,7 @@ impl CallbackSink {
         };
         if let Some(target) = guard.as_ref() {
             // SAFETY: host guarantees `user_data` stays valid until `agent_destroy` returns,
-            // and we hold the read lock across the call so `close()` waits for completion.
+            // and the read lock ensures `close()` waits for any active callback to return.
             unsafe {
                 (target.cb)(
                     target.user_data as *mut c_void,
@@ -102,23 +114,119 @@ impl CallbackSink {
             }
         }
     }
+}
 
-    fn close(&self) {
-        if let Ok(mut guard) = self.target.write() {
-            *guard = None;
+struct FfiHostBridge {
+    sink: Arc<CallbackSink>,
+    pending_tools: Mutex<HashMap<String, oneshot::Sender<Result<Value, String>>>>,
+    pending_approvals: Mutex<HashMap<String, oneshot::Sender<Result<bool, String>>>>,
+}
+
+impl FfiHostBridge {
+    fn new(sink: Arc<CallbackSink>) -> Self {
+        Self {
+            sink,
+            pending_tools: Mutex::new(HashMap::new()),
+            pending_approvals: Mutex::new(HashMap::new()),
+        }
+    }
+
+    fn resolve_tool(&self, call_id: &str, ok: bool, payload: Value) {
+        if let Ok(mut map) = self.pending_tools.lock()
+            && let Some(tx) = map.remove(call_id)
+        {
+            let res = if ok {
+                Ok(payload)
+            } else {
+                Err(payload.to_string())
+            };
+            let _ = tx.send(res);
+        }
+    }
+
+    fn resolve_approval(&self, approval_id: &str, approved: bool) {
+        if let Ok(mut map) = self.pending_approvals.lock()
+            && let Some(tx) = map.remove(approval_id)
+        {
+            let _ = tx.send(Ok(approved));
         }
     }
 }
 
-#[derive(Default)]
-struct InMemorySessions {
-    items: Vec<SessionSummary>,
+impl HostBridge for FfiHostBridge {
+    fn execute_device_action<'a>(
+        &'a self,
+        session_id: Uuid,
+        call_id: String,
+        action: DeviceAction,
+        cancel: &'a CancellationToken,
+    ) -> BoxFuture<'a, Result<Value, String>> {
+        Box::pin(async move {
+            let (tx, rx) = oneshot::channel();
+            {
+                let mut map = self
+                    .pending_tools
+                    .lock()
+                    .map_err(|_| "pending_tools lock poisoned".to_owned())?;
+                map.insert(call_id.clone(), tx);
+            }
+            self.sink.emit(AgentEvent::HostToolRequested {
+                session_id,
+                seq: 0,
+                call_id: call_id.clone(),
+                action,
+            });
+            let result = tokio::select! {
+                _ = cancel.cancelled() => Err("cancelled".to_owned()),
+                res = rx => res.unwrap_or_else(|_| Err("host tool channel closed".to_owned())),
+            };
+            if let Ok(mut map) = self.pending_tools.lock() {
+                map.remove(&call_id);
+            }
+            result
+        })
+    }
+
+    fn request_approval<'a>(
+        &'a self,
+        session_id: Uuid,
+        approval_id: String,
+        summary: String,
+        risk_level: String,
+        cancel: &'a CancellationToken,
+    ) -> BoxFuture<'a, Result<bool, String>> {
+        Box::pin(async move {
+            let (tx, rx) = oneshot::channel();
+            {
+                let mut map = self
+                    .pending_approvals
+                    .lock()
+                    .map_err(|_| "pending_approvals lock poisoned".to_owned())?;
+                map.insert(approval_id.clone(), tx);
+            }
+            self.sink.emit(AgentEvent::HitlRequested {
+                session_id,
+                seq: 0,
+                approval_id: approval_id.clone(),
+                summary,
+                risk_level,
+            });
+            let result = tokio::select! {
+                _ = cancel.cancelled() => Err("cancelled".to_owned()),
+                res = rx => res.unwrap_or_else(|_| Err("approval channel closed".to_owned())),
+            };
+            if let Ok(mut map) = self.pending_approvals.lock() {
+                map.remove(&approval_id);
+            }
+            result
+        })
+    }
 }
 
 /// Opaque handle representing a single isolated agent engine instance.
 pub struct AgentEngine {
-    _config: InitConfig,
-    sessions: Arc<Mutex<InMemorySessions>>,
+    manager: Arc<SessionManager>,
+    host: Arc<FfiHostBridge>,
     sink: Arc<CallbackSink>,
     runtime: Option<Runtime>,
 }
@@ -132,10 +240,17 @@ impl AgentEngine {
             .build()
             .map_err(|_| ())?;
 
+        let sink = Arc::new(CallbackSink::new(cb, user_data));
+        let host = Arc::new(FfiHostBridge::new(Arc::clone(&sink)));
+        let manager = Arc::new(
+            SessionManager::from_init_config(&config, host.clone(), sink.clone())
+                .map_err(|_| ())?,
+        );
+
         Ok(Self {
-            _config: config,
-            sessions: Arc::new(Mutex::new(InMemorySessions::default())),
-            sink: Arc::new(CallbackSink::new(cb, user_data)),
+            manager,
+            host,
+            sink,
             runtime: Some(runtime),
         })
     }
@@ -144,39 +259,56 @@ impl AgentEngine {
         let Some(rt) = self.runtime.as_ref() else {
             return AGENT_ERR_CLOSED;
         };
-        let sessions = Arc::clone(&self.sessions);
+        let manager = Arc::clone(&self.manager);
         let sink = Arc::clone(&self.sink);
 
         match cmd {
             Command::CreateSession { request_id, title } => {
                 rt.spawn(async move {
-                    let summary = SessionSummary {
-                        session_id: Uuid::new_v4(),
-                        title: title.unwrap_or_else(|| "New Session".to_owned()),
-                        state: SessionState::Idle,
-                        next_seq: 1,
-                    };
-                    if let Ok(mut store) = sessions.lock() {
-                        store.items.push(summary.clone());
+                    if let Err(err) = manager.create_session(request_id, title.as_deref()) {
+                        sink.emit(AgentEvent::Error {
+                            session_id: None,
+                            code: "create_session_failed".to_owned(),
+                            message: err.to_string(),
+                        });
                     }
-                    sink.emit_json(&AgentEvent::SessionCreated {
-                        request_id,
-                        session: summary,
-                    });
                 });
                 AGENT_OK
             }
-            Command::SendMessage { session_id, .. }
-            | Command::CancelTurn { session_id }
-            | Command::HostToolResult { session_id, .. }
-            | Command::HitlDecision { session_id, .. } => {
-                rt.spawn(async move {
-                    sink.emit_json(&AgentEvent::Error {
+            Command::SendMessage {
+                session_id,
+                text,
+                attachments,
+            } => {
+                let _guard = rt.enter();
+                if let Err(err) = manager.start_turn(session_id, text, attachments) {
+                    sink.emit(AgentEvent::Error {
                         session_id: Some(session_id),
-                        code: "not_implemented_m0".to_owned(),
-                        message: "agent loop lands in M1 (agent-core)".to_owned(),
+                        code: "send_message_failed".to_owned(),
+                        message: err.to_string(),
                     });
-                });
+                }
+                AGENT_OK
+            }
+            Command::CancelTurn { session_id } => {
+                manager.cancel_turn(session_id);
+                AGENT_OK
+            }
+            Command::HostToolResult {
+                call_id,
+                ok,
+                payload,
+                ..
+            } => {
+                self.host.resolve_tool(&call_id, ok, payload);
+                AGENT_OK
+            }
+            Command::HitlDecision {
+                approval_id,
+                approved,
+                ..
+            } => {
+                self.host.resolve_approval(&approval_id, approved);
                 AGENT_OK
             }
         }
@@ -188,19 +320,18 @@ impl AgentEngine {
                 protocol_version: PROTOCOL_VERSION,
                 engine_version: env!("CARGO_PKG_VERSION").to_owned(),
             },
-            Query::ListSessions => match self.sessions.lock() {
-                Ok(store) => QueryResponse::Sessions {
-                    sessions: store.items.clone(),
-                },
-                Err(_) => QueryResponse::Error {
-                    code: "lock_poisoned".to_owned(),
-                    message: "session store mutex poisoned".to_owned(),
+            Query::ListSessions => match self.manager.list_sessions() {
+                Ok(sessions) => QueryResponse::Sessions { sessions },
+                Err(err) => QueryResponse::Error {
+                    code: "list_sessions_failed".to_owned(),
+                    message: err.to_string(),
                 },
             },
         }
     }
 
     fn shutdown(&mut self) {
+        self.manager.cancel_all();
         self.sink.close();
         if let Some(rt) = self.runtime.take() {
             rt.shutdown_timeout(Duration::from_secs(5));
@@ -348,11 +479,15 @@ mod tests {
 
     #[test]
     fn ffi_create_query_dispatch_destroy_roundtrip() {
+        let dir = tempfile::tempdir().unwrap();
         let (tx, rx) = mpsc::channel::<String>();
-        let tx_box = Box::new(tx);
-        let tx_ptr = Box::into_raw(tx_box);
+        let tx_ptr = Box::into_raw(Box::new(tx));
 
-        let cfg = CString::new(r#"{"app_data_dir":"/tmp/mobileagent-test"}"#).unwrap();
+        let cfg_json = serde_json::json!({
+            "app_data_dir": dir.path().to_string_lossy(),
+        })
+        .to_string();
+        let cfg = CString::new(cfg_json).unwrap();
         let engine = unsafe { agent_create(cfg.as_ptr(), Some(capture_cb), tx_ptr.cast()) };
         assert!(!engine.is_null());
 
@@ -394,7 +529,6 @@ mod tests {
         assert!(list_json.contains("Smoke"));
 
         unsafe { agent_destroy(engine) };
-        // Reclaim sender only after `agent_destroy` guarantees no further callbacks.
         unsafe { drop(Box::from_raw(tx_ptr)) };
     }
 
@@ -402,7 +536,10 @@ mod tests {
     fn null_inputs_fail_safely() {
         assert!(unsafe { agent_create(ptr::null(), None, ptr::null_mut()) }.is_null());
         unsafe { agent_destroy(ptr::null_mut()) };
-        assert_eq!(unsafe { agent_dispatch(ptr::null_mut(), ptr::null(), 0) }, AGENT_ERR_NULL_PTR);
+        assert_eq!(
+            unsafe { agent_dispatch(ptr::null_mut(), ptr::null(), 0) },
+            AGENT_ERR_NULL_PTR
+        );
         unsafe { agent_bytes_free(AgentBytes::empty()) };
     }
 }

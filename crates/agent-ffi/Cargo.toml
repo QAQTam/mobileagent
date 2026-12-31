@@ -9,10 +9,15 @@ name = "agent_ffi"
 crate-type = ["staticlib", "rlib"]
 
 [dependencies]
+agent-core = { path = "../agent-core" }
 agent-proto = { path = "../agent-proto" }
 serde_json.workspace = true
 tokio.workspace = true
+tokio-util.workspace = true
 uuid.workspace = true
 
 [build-dependencies]
 cbindgen.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

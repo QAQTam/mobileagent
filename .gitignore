@@ -7,6 +7,7 @@
 /apps/android/**/build/
 /apps/android/**/.gradle/
 /build/
+/.mobileagent-dev/
 *.log
 .DS_Store
 Thumbs.db

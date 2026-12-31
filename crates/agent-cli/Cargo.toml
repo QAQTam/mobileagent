@@ -1,0 +1,16 @@
+[package]
+name = "agent-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+agent-core = { path = "../agent-core" }
+agent-llm-anthropic = { path = "../agent-llm-anthropic" }
+agent-proto = { path = "../agent-proto" }
+agent-store = { path = "../agent-store" }
+agent-tools = { path = "../agent-tools" }
+serde_json.workspace = true
+tokio.workspace = true
+tokio-util.workspace = true
+uuid.workspace = true

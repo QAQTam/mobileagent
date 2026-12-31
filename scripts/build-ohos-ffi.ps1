@@ -25,12 +25,21 @@ foreach ($required in @($ClangExe, $ArExe, $StripExe, $ReadElfExe, $NmExe, $Cmak
 }
 
 Write-Host "==> Cross-compiling Rust crate 'agent-ffi' for aarch64-unknown-linux-ohos ($Profile)"
+$sysrootPosix = $Sysroot -replace '\\', '/'
+$env:PATH = "$(Split-Path -Parent $CmakeExe);$LlvmBin;$env:PATH"
 $env:CARGO_TARGET_AARCH64_UNKNOWN_LINUX_OHOS_LINKER = $ClangExe
 $env:CC_aarch64_unknown_linux_ohos = $ClangExe
+$env:CXX_aarch64_unknown_linux_ohos = (Join-Path $LlvmBin "clang++.exe")
 $env:AR_aarch64_unknown_linux_ohos = $ArExe
-$env:CFLAGS_aarch64_unknown_linux_ohos = "--target=aarch64-linux-ohos --sysroot=$($Sysroot -replace '\\','/')"
-$sysrootPosix = $Sysroot -replace '\\', '/'
+$env:CFLAGS_aarch64_unknown_linux_ohos = "--target=aarch64-linux-ohos --sysroot=$sysrootPosix"
+$env:CXXFLAGS_aarch64_unknown_linux_ohos = "--target=aarch64-linux-ohos --sysroot=$sysrootPosix"
 $env:CARGO_TARGET_AARCH64_UNKNOWN_LINUX_OHOS_RUSTFLAGS = "-C link-arg=--target=aarch64-linux-ohos -C link-arg=--sysroot=$sysrootPosix"
+$env:CMAKE_GENERATOR = "Ninja"
+$env:CMAKE_MAKE_PROGRAM = ($NinjaExe -replace '\\', '/')
+$env:CMAKE_TOOLCHAIN_FILE_aarch64_unknown_linux_ohos = ($ToolchainFile -replace '\\', '/')
+$env:CMAKE_TOOLCHAIN_FILE = ($ToolchainFile -replace '\\', '/')
+$env:OHOS_ARCH = "arm64-v8a"
+$env:OHOS_STL = "c++_static"
 
 $cargoArgs = @("build", "-p", "agent-ffi", "--target", "aarch64-unknown-linux-ohos")
 if ($Profile -eq "release") {
