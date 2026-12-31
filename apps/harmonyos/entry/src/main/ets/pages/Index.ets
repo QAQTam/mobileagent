@@ -1,7 +1,7 @@
 import { common } from '@kit.AbilityKit';
 import { ChatPane } from '../views/ChatPane';
-import { InspectorPane } from '../views/InspectorPane';
 import { SessionPane } from '../views/SessionPane';
+import { SettingsCard } from '../views/SettingsCard';
 import { AgentViewModel } from '../viewmodel/AgentViewModel';
 
 @Entry
@@ -58,33 +58,19 @@ struct Index {
     return 320;
   }
 
-  private inspectorDocked(): boolean {
-    return this.widthBp === WidthBreakpoint.WIDTH_LG || this.widthBp === WidthBreakpoint.WIDTH_XL;
-  }
-
   build() {
-    SideBarContainer(this.sidebarType()) {
-      Column() {
-        SessionPane({ vm: this.vm })
-      }
-      .width('100%')
-      .height('100%')
-
-      Row() {
-        ChatPane({ vm: this.vm, inspectorDocked: this.inspectorDocked() })
-          .layoutWeight(1)
-          .height('100%')
-        if (this.inspectorDocked()) {
-          InspectorPane({ vm: this.vm })
-            .width(320)
-            .height('100%')
-            .constraintSize({ minWidth: 320 })
-            .flexShrink(0)
+    Stack() {
+      SideBarContainer(this.sidebarType()) {
+        Column() {
+          SessionPane({ vm: this.vm })
         }
+        .width('100%')
+        .height('100%')
+
+        ChatPane({ vm: this.vm })
+          .width('100%')
+          .height('100%')
       }
-      .width('100%')
-      .height('100%')
-    }
     .showSideBar(this.showSidebar)
     .sideBarWidth(this.sidebarWidth())
     .minSideBarWidth(240)
@@ -95,6 +81,30 @@ struct Index {
       this.showSidebar = shown;
     })
     .divider({ strokeWidth: 1, color: $r('app.color.chat_system') })
+    .width('100%')
+    .height('100%')
+
+      if (this.vm.showSettings) {
+        Stack() {
+          Column()
+            .width('100%')
+            .height('100%')
+            .backgroundColor('#66000000')
+            .onClick(() => {
+              this.vm.showSettings = false;
+            })
+          Column() {
+            SettingsCard({ vm: this.vm })
+          }
+          .width('100%')
+          .height('100%')
+          .justifyContent(FlexAlign.Center)
+          .hitTestBehavior(HitTestMode.Transparent)
+        }
+        .width('100%')
+        .height('100%')
+      }
+    }
     .width('100%')
     .height('100%')
   }

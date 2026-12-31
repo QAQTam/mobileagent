@@ -1,0 +1,113 @@
+import { AgentViewModel } from '../viewmodel/AgentViewModel';
+
+@Component
+export struct SettingsCard {
+  @ObjectLink vm: AgentViewModel;
+
+  build() {
+    Column() {
+      Row() {
+        Text('Provider')
+          .fontSize(20)
+          .fontWeight(FontWeight.Medium)
+          .fontColor($r('app.color.text_primary'))
+          .layoutWeight(1)
+        Button('Close')
+          .height(32)
+          .fontSize(14)
+          .flexShrink(0)
+          .backgroundColor($r('app.color.text_secondary'))
+          .onClick(() => {
+            this.vm.showSettings = false;
+          })
+      }
+      .width('100%')
+
+      Scroll() {
+        Column() {
+          TextInput({ text: this.vm.baseUrl, placeholder: 'base_url' })
+            .width('100%')
+            .margin({ top: 16 })
+            .onChange((value: string) => {
+              this.vm.baseUrl = value;
+            })
+          TextInput({ text: this.vm.model, placeholder: 'model' })
+            .width('100%')
+            .margin({ top: 8 })
+            .onChange((value: string) => {
+              this.vm.model = value;
+            })
+          Text(this.vm.keyStored ? 'A key is saved on this device. Leave the field blank to keep it.' : 'No key saved yet.')
+            .fontSize(12)
+            .fontColor($r('app.color.text_secondary'))
+            .width('100%')
+            .margin({ top: 8 })
+          TextInput({ text: this.vm.apiKeyDraft, placeholder: this.vm.keyStored ? 'Leave blank to keep the saved key' : 'API key (stored in HUKS)' })
+            .type(InputType.Password)
+            .width('100%')
+            .margin({ top: 8 })
+            .onChange((value: string) => {
+              this.vm.apiKeyDraft = value;
+            })
+          Flex({ wrap: FlexWrap.Wrap }) {
+            Button('x-api-key')
+              .height(32)
+              .margin({ top: 8, right: 8 })
+              .backgroundColor(this.vm.authMode === 'x_api_key' ? $r('app.color.accent') : $r('app.color.text_secondary'))
+              .onClick(() => {
+                this.vm.authMode = 'x_api_key';
+              })
+            Button('Bearer')
+              .height(32)
+              .margin({ top: 8, right: 8 })
+              .backgroundColor(this.vm.authMode === 'bearer' ? $r('app.color.accent') : $r('app.color.text_secondary'))
+              .onClick(() => {
+                this.vm.authMode = 'bearer';
+              })
+            Button(this.vm.thinking ? 'Thinking on' : 'Thinking off')
+              .height(32)
+              .margin({ top: 8 })
+              .backgroundColor($r('app.color.text_secondary'))
+              .onClick(() => {
+                this.vm.thinking = !this.vm.thinking;
+              })
+          }
+          .width('100%')
+          Button('Save and restart engine')
+            .height(36)
+            .margin({ top: 16 })
+            .backgroundColor($r('app.color.accent'))
+            .onClick(() => {
+              this.vm.saveSettings();
+            })
+          if (this.vm.keyStored) {
+            Button('Clear saved key')
+              .height(32)
+              .margin({ top: 8 })
+              .backgroundColor($r('app.color.text_secondary'))
+              .onClick(() => {
+                this.vm.clearStoredKey();
+              })
+          }
+          Text('Saving recreates the engine. Address, model, and the encrypted key stay in app files across restarts. Sessions stay in the append-only store.')
+            .fontSize(12)
+            .fontColor($r('app.color.text_secondary'))
+            .width('100%')
+            .margin({ top: 12, bottom: 8 })
+        }
+        .width('100%')
+        .alignItems(HorizontalAlign.Start)
+      }
+      .layoutWeight(1)
+      .width('100%')
+      .scrollable(ScrollDirection.Vertical)
+      .align(Alignment.TopStart)
+    }
+    .width('86%')
+    .constraintSize({ maxWidth: 560, maxHeight: '76%' })
+    .height('76%')
+    .padding(20)
+    .borderRadius(16)
+    .backgroundColor($r('app.color.card_background'))
+  }
+}

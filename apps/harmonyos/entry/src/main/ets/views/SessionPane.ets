@@ -54,11 +54,25 @@ export struct SessionPane {
       .width('100%')
       .padding({ left: 12, right: 12, bottom: 12 })
 
-      Text(this.vm.status)
-        .fontSize(12)
-        .fontColor($r('app.color.text_secondary'))
-        .width('100%')
-        .padding(16)
+      Column() {
+        Text(this.vm.status)
+          .fontSize(12)
+          .fontColor($r('app.color.text_secondary'))
+          .width('100%')
+        Button('Settings')
+          .width('100%')
+          .height(36)
+          .fontSize(14)
+          .margin({ top: 8 })
+          .backgroundColor($r('app.color.accent'))
+          .onClick(() => {
+            this.vm.toggleSettings();
+          })
+      }
+      .width('100%')
+      .flexShrink(0)
+      .padding({ left: 16, right: 16, top: 8, bottom: 16 })
+      .alignItems(HorizontalAlign.Start)
     }
     .width('100%')
     .height('100%')
