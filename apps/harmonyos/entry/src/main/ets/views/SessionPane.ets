@@ -41,6 +41,8 @@ export struct SessionPane {
             .width('100%')
             .padding(12)
             .borderRadius(12)
+            .borderWidth(item.id === this.vm.selectedId ? 1 : 0)
+            .borderColor($r('app.color.accent'))
             .backgroundColor(item.id === this.vm.selectedId ? $r('app.color.page_background') : $r('app.color.card_background'))
             .onClick(() => {
               this.vm.select(item.id);

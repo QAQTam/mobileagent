@@ -47,7 +47,6 @@ export class AgentViewModel {
   @Track liveText: string = '';
   @Track liveThinking: string = '';
   @Track showSettings: boolean = false;
-  @Track wide: boolean = true;
   @Track baseUrl: string = 'https://api.anthropic.com';
   @Track model: string = 'claude-sonnet-4-5';
   @Track authMode: string = 'x_api_key';
