@@ -31,6 +31,34 @@
     {
       "name": "danger",
       "value": "#FF6B5A"
+    },
+    {
+      "name": "chat_user",
+      "value": "#1E3A5F"
+    },
+    {
+      "name": "chat_assistant",
+      "value": "#2A2C33"
+    },
+    {
+      "name": "chat_thinking",
+      "value": "#3A342C"
+    },
+    {
+      "name": "chat_system",
+      "value": "#232428"
+    },
+    {
+      "name": "chat_tool",
+      "value": "#2C3148"
+    },
+    {
+      "name": "chat_result",
+      "value": "#1E3330"
+    },
+    {
+      "name": "chat_result_error",
+      "value": "#4A2A28"
     }
   ]
 }

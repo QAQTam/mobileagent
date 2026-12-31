@@ -3,7 +3,7 @@ import {
   AgentEventJson,
   CancelTurnCommand,
   CreateSessionCommand,
-  describeEvent,
+  expandEvent,
   EventJson,
   HitlDecisionCommand,
   HostToolResultCommand,
@@ -30,8 +30,10 @@ export class SessionRow {
 @Observed
 export class ChatLine {
   key: string = '';
+  role: string = '';
   kind: string = '';
   text: string = '';
+  error: boolean = false;
 }
 
 @Observed
@@ -273,7 +275,7 @@ export class AgentViewModel {
     }
     const lines: ChatLine[] = [];
     for (let i = 0; i < response.events.length; i++) {
-      lines.push(toLine(response.events[i]));
+      appendLines(lines, response.events[i]);
     }
     this.lines = lines;
   }
@@ -318,12 +320,18 @@ function toRow(session: SessionJson): SessionRow {
   return row;
 }
 
-function toLine(event: EventJson): ChatLine {
-  const line = new ChatLine();
-  line.key = `${event.seq}`;
-  line.kind = event.kind;
-  line.text = describeEvent(event.kind, event.payload);
-  return line;
+function appendLines(lines: ChatLine[], event: EventJson): void {
+  const pieces = expandEvent(event.kind, event.payload);
+  for (let i = 0; i < pieces.length; i++) {
+    const piece = pieces[i];
+    const line = new ChatLine();
+    line.key = `${event.seq}:${i}`;
+    line.role = piece.role;
+    line.kind = piece.label;
+    line.text = piece.text;
+    line.error = piece.error;
+    lines.push(line);
+  }
 }
 
 function formatUsage(usage: UsageJson | undefined): string {

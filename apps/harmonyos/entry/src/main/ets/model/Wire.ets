@@ -18,6 +18,7 @@ export interface ContentBlockJson {
   thinking?: string;
   name?: string;
   id?: string;
+  input?: object;
 }
 
 export interface EventJson {
@@ -128,42 +129,103 @@ interface AssistantPayload {
   content?: ContentBlockJson[];
 }
 
+interface ToolContentJson {
+  text?: string;
+}
+
 interface ToolPayload {
   tool_name?: string;
   is_error?: boolean;
+  content?: ToolContentJson[];
 }
 
-export function describeEvent(kind: string, payload: object): string {
+interface CompactionPayload {
+  summary?: string;
+}
+
+export class ChatPiece {
+  role: string = '';
+  label: string = '';
+  text: string = '';
+  error: boolean = false;
+}
+
+function makePiece(role: string, label: string, text: string, error: boolean): ChatPiece {
+  const piece = new ChatPiece();
+  piece.role = role;
+  piece.label = label;
+  piece.text = text;
+  piece.error = error;
+  return piece;
+}
+
+function toolResultText(tool: ToolPayload): string {
+  const content = tool.content;
+  if (content === undefined) {
+    return '';
+  }
+  let text = '';
+  for (let i = 0; i < content.length; i++) {
+    const item = content[i].text;
+    if (item === undefined || item.length === 0) {
+      continue;
+    }
+    if (text.length > 0) {
+      text += '\n';
+    }
+    text += item;
+  }
+  return text;
+}
+
+export function expandEvent(kind: string, payload: object): ChatPiece[] {
+  const pieces: ChatPiece[] = [];
   if (kind === 'user_message') {
-    const user = payload as UserPayload;
-    return user.text ?? '';
+    const text = (payload as UserPayload).text ?? '';
+    if (text.length > 0) {
+      pieces.push(makePiece('user', 'You', text, false));
+    }
+    return pieces;
   }
   if (kind === 'assistant_message') {
-    const assistant = payload as AssistantPayload;
-    const blocks = assistant.content;
+    const blocks = (payload as AssistantPayload).content;
     if (blocks === undefined) {
-      return '';
+      return pieces;
     }
-    let text = '';
     for (let i = 0; i < blocks.length; i++) {
       const block = blocks[i];
-      if (block.type === 'text' && block.text !== undefined) {
-        text += block.text;
-      } else if (block.type === 'thinking' && block.thinking !== undefined) {
-        text += `[thinking] ${block.thinking}\n`;
+      if (block.type === 'thinking' && block.thinking !== undefined && block.thinking.length > 0) {
+        pieces.push(makePiece('thinking', 'Thinking', block.thinking, false));
+      } else if (block.type === 'redacted_thinking') {
+        pieces.push(makePiece('thinking', 'Thinking', 'Redacted thinking is kept for the model and hidden here.', false));
+      } else if (block.type === 'text' && block.text !== undefined && block.text.trim().length > 0) {
+        pieces.push(makePiece('assistant', 'Assistant', block.text, false));
       } else if (block.type === 'tool_use' && block.name !== undefined) {
-        text += `[tool] ${block.name}\n`;
+        let body = block.name;
+        if (block.input !== undefined) {
+          body = `${block.name}\n${JSON.stringify(block.input)}`;
+        }
+        pieces.push(makePiece('tool_call', 'Tool call', body, false));
       }
     }
-    return text;
+    return pieces;
   }
   if (kind === 'tool_result') {
     const tool = payload as ToolPayload;
     const name = tool.tool_name ?? 'tool';
-    return tool.is_error === true ? `${name} failed` : `${name} ok`;
+    const failed = tool.is_error === true;
+    const detail = toolResultText(tool);
+    const text = detail.length > 0 ? detail : (failed ? 'failed' : 'ok');
+    pieces.push(makePiece('tool_result', failed ? `Tool result · ${name} failed` : `Tool result · ${name}`, text, failed));
+    return pieces;
   }
-  if (kind === 'usage') {
-    return 'usage';
+  if (kind === 'compaction_epoch') {
+    const summary = (payload as CompactionPayload).summary ?? '';
+    pieces.push(makePiece('system', 'System', summary.length > 0 ? summary : 'Context compacted', false));
+    return pieces;
   }
-  return kind;
+  if (kind === 'tool_use') {
+    pieces.push(makePiece('tool_call', 'Tool call', kind, false));
+  }
+  return pieces;
 }
