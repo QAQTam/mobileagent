@@ -14,10 +14,11 @@ import {
   QueryJson,
   SendMessageCommand,
   SessionJson,
-  ToolErrorPayload,
+  ToolResultPayload,
   UsageJson
 } from '../model/Wire';
 import { AgentClient } from '../utils/AgentClient';
+import { DeviceBridge } from '../utils/DeviceBridge';
 import { ProviderSettings, SecureStore } from '../utils/SecureStore';
 
 @Observed
@@ -53,6 +54,8 @@ export class AgentViewModel {
   @Track apiKey: string = '';
   @Track apiKeyDraft: string = '';
   @Track keyStored: boolean = false;
+  @Track bridgeUrl: string = '';
+  @Track bridgeToken: string = '';
   @Track thinking: boolean = true;
   @Track hitlVisible: boolean = false;
   @Track hitlSummary: string = '';
@@ -61,6 +64,7 @@ export class AgentViewModel {
   @Track toolSummary: string = '';
 
   private client: AgentClient = new AgentClient();
+  private bridge: DeviceBridge = new DeviceBridge();
   private store: SecureStore | null = null;
   private filesDir: string = '';
   private hitlApprovalId: string = '';
@@ -181,8 +185,8 @@ export class AgentViewModel {
     command.session_id = this.toolSession;
     command.call_id = this.toolCallId;
     command.ok = false;
-    const payload = new ToolErrorPayload();
-    payload.error = 'tablet shell has no in-process device driver; use the PC hdc bridge';
+    const payload = new ToolResultPayload();
+    payload.error = 'device bridge is not configured; use Settings to set the PC bridge URL and token';
     command.payload = payload;
     this.client.dispatch(command);
     this.toolVisible = false;
@@ -246,15 +250,48 @@ export class AgentViewModel {
       return;
     }
     if (event.type === 'host_tool_requested') {
-      this.toolVisible = true;
-      this.toolCallId = event.call_id ?? '';
-      this.toolSession = event.session_id ?? '';
-      this.toolSummary = event.action === undefined ? '' : JSON.stringify(event.action);
+      this.forwardTool(event);
       return;
     }
     if (event.type === 'error') {
       this.status = `${event.code ?? 'error'}: ${event.message ?? ''}`;
     }
+  }
+
+  private forwardTool(event: AgentEventJson): void {
+    const callId = event.call_id ?? '';
+    const sessionId = event.session_id ?? '';
+    if (callId.length === 0 || sessionId.length === 0) {
+      return;
+    }
+    this.toolVisible = true;
+    this.toolCallId = callId;
+    this.toolSession = sessionId;
+    this.toolSummary = event.action === undefined ? '' : JSON.stringify(event.action);
+    this.bridge
+      .execute(this.bridgeUrl, this.bridgeToken, callId, event.action ?? {}, this.filesDir)
+      .then((payload: ToolResultPayload) => {
+        if (!this.toolVisible || this.toolCallId !== callId) {
+          return;
+        }
+        const command = new HostToolResultCommand();
+        command.session_id = sessionId;
+        command.call_id = callId;
+        command.ok = payload.error === undefined || payload.error.length === 0;
+        command.payload = payload;
+        this.client.dispatch(command);
+        this.toolVisible = false;
+        if (!command.ok) {
+          this.status = `device bridge: ${payload.error}`;
+        }
+      })
+      .catch((err: Object) => {
+        if (!this.toolVisible || this.toolCallId !== callId) {
+          return;
+        }
+        this.status = `device bridge: ${explain(err)}`;
+        this.toolVisible = false;
+      });
   }
 
   private refreshSessions(): void {
@@ -300,6 +337,8 @@ export class AgentViewModel {
     settings.authMode = this.authMode;
     settings.enableThinking = this.thinking;
     settings.apiKey = this.apiKey;
+    settings.bridgeUrl = this.bridgeUrl;
+    settings.bridgeToken = this.bridgeToken;
     return settings;
   }
 
@@ -316,6 +355,8 @@ export class AgentViewModel {
     this.thinking = settings.enableThinking;
     this.apiKey = settings.apiKey;
     this.keyStored = settings.keyStored || settings.apiKey.length > 0;
+    this.bridgeUrl = settings.bridgeUrl;
+    this.bridgeToken = settings.bridgeToken;
     this.apiKeyDraft = '';
   }
 

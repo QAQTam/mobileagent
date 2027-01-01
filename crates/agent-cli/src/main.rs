@@ -1,9 +1,11 @@
 //! Desktop debugging shell, deterministic demo, and PC-side HarmonyOS hdc driver.
 
+mod hdc_bridge;
 mod hdc_driver;
 
 use std::collections::VecDeque;
 use std::env;
+use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
@@ -178,9 +180,9 @@ async fn main() {
     let data_dir = arg_value(&args, "--data-dir").unwrap_or_else(|| ".mobileagent-dev".to_owned());
     let demo_mode = args.iter().any(|a| a == "--demo");
     let hdc_mode = args.iter().any(|a| a == "--hdc" || a == "--hdc-probe");
+    let bridge_mode = args.iter().any(|a| a == "--hdc-bridge");
 
-    let store = AgentStore::open(&data_dir).expect("open AgentStore");
-    let hdc_driver = if hdc_mode {
+    let hdc_driver = if hdc_mode || bridge_mode {
         let bin = arg_value(&args, "--hdc-bin")
             .map(PathBuf::from)
             .unwrap_or_else(default_hdc_bin);
@@ -192,11 +194,26 @@ async fn main() {
     } else {
         None
     };
+    if bridge_mode {
+        let driver = Arc::new(hdc_driver.expect("hdc bridge driver"));
+        let bind: SocketAddr = arg_value(&args, "--hdc-bridge-bind")
+            .unwrap_or_else(|| "0.0.0.0:37842".to_owned())
+            .parse()
+            .expect("invalid --hdc-bridge-bind");
+        let token =
+            arg_value(&args, "--hdc-bridge-token").unwrap_or_else(hdc_bridge::random_token);
+        hdc_bridge::serve(driver, bind, token)
+            .await
+            .expect("serve hdc bridge");
+        return;
+    }
     if args.iter().any(|a| a == "--hdc-probe") {
         let driver = hdc_driver.expect("hdc probe driver");
         run_hdc_probe(&driver);
         return;
     }
+
+    let store = AgentStore::open(&data_dir).expect("open AgentStore");
     let host: Arc<dyn HostBridge> = match hdc_driver {
         Some(driver) => {
             println!("[hdc] target {}", driver.target());
@@ -320,7 +337,12 @@ fn positional_args(args: &[String]) -> Vec<String> {
             skip_value = false;
             continue;
         }
-        if arg == "--data-dir" || arg == "--hdc-bin" || arg == "--hdc-target" {
+        if arg == "--data-dir"
+            || arg == "--hdc-bin"
+            || arg == "--hdc-target"
+            || arg == "--hdc-bridge-bind"
+            || arg == "--hdc-bridge-token"
+        {
             skip_value = true;
             continue;
         }

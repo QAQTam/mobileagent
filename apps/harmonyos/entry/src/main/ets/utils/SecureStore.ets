@@ -13,6 +13,8 @@ export class ProviderSettings {
   enableThinking: boolean = true;
   apiKey: string = '';
   keyStored: boolean = false;
+  bridgeUrl: string = '';
+  bridgeToken: string = '';
 }
 
 /**
@@ -49,6 +51,8 @@ export class SecureStore {
     stored.model = settings.model;
     stored.auth_mode = settings.authMode;
     stored.enable_thinking = settings.enableThinking;
+    stored.bridge_url = settings.bridgeUrl;
+    stored.bridge_token = settings.bridgeToken;
     if (settings.apiKey.length > 0) {
       stored.api_key = settings.apiKey;
     } else if (keepStoredKey) {
@@ -107,6 +111,8 @@ class StoredProvider {
   auth_mode: string = 'x_api_key';
   enable_thinking: boolean = true;
   api_key: string = '';
+  bridge_url: string = '';
+  bridge_token: string = '';
   /** 旧版 HUKS 密文残留（api_key_iv/cipher），load 时改写清理。 */
   legacySealed: boolean = false;
 
@@ -116,6 +122,8 @@ class StoredProvider {
     settings.model = this.model;
     settings.authMode = this.auth_mode;
     settings.enableThinking = this.enable_thinking;
+    settings.bridgeUrl = this.bridge_url;
+    settings.bridgeToken = this.bridge_token;
     return settings;
   }
 
@@ -126,6 +134,8 @@ class StoredProvider {
     json.auth_mode = this.auth_mode;
     json.enable_thinking = this.enable_thinking;
     json.api_key = this.api_key;
+    json.bridge_url = this.bridge_url;
+    json.bridge_token = this.bridge_token;
     return json;
   }
 }
@@ -136,6 +146,8 @@ class ProviderFile {
   auth_mode: string = '';
   enable_thinking: boolean = true;
   api_key: string = '';
+  bridge_url?: string;
+  bridge_token?: string;
   api_key_iv?: string;
   api_key_cipher?: string;
 }
@@ -160,6 +172,8 @@ function readStored(path: string): StoredProvider | undefined {
     stored.enable_thinking = parsed.enable_thinking;
   }
   stored.api_key = parsed.api_key ?? '';
+  stored.bridge_url = parsed.bridge_url ?? '';
+  stored.bridge_token = parsed.bridge_token ?? '';
   stored.legacySealed = (parsed.api_key_iv ?? '').length > 0 && stored.api_key.length === 0;
   return stored;
 }

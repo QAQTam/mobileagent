@@ -93,7 +93,26 @@ export struct SettingsCard {
                 this.vm.clearStoredKey();
               })
           }
-          Text('Saving recreates the engine. Address, model, and the API key stay in app files across restarts. Sessions stay in the append-only store.')
+          Text('Device bridge (PC hdc)')
+            .fontSize(13)
+            .fontFamily(APP_FONT)
+            .fontColor($r('app.color.text_secondary'))
+            .width('100%')
+            .margin({ top: 16 })
+          TextInput({ text: this.vm.bridgeUrl, placeholder: 'http://192.168.31.102:37842' })
+            .width('100%')
+            .margin({ top: 8 })
+            .onChange((value: string) => {
+              this.vm.bridgeUrl = value;
+            })
+          TextInput({ text: this.vm.bridgeToken, placeholder: 'bridge token from agent-cli' })
+            .type(InputType.Password)
+            .width('100%')
+            .margin({ top: 8 })
+            .onChange((value: string) => {
+              this.vm.bridgeToken = value;
+            })
+          Text('Saving recreates the engine. Address, model, API key, and bridge settings stay in app files across restarts. Sessions stay in the append-only store.')
             .fontSize(12)
             .fontFamily(APP_FONT)
             .fontColor($r('app.color.text_secondary'))

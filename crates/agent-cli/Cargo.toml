@@ -10,7 +10,9 @@ agent-llm-anthropic = { path = "../agent-llm-anthropic" }
 agent-proto = { path = "../agent-proto" }
 agent-store = { path = "../agent-store" }
 agent-tools = { path = "../agent-tools" }
+base64.workspace = true
+serde.workspace = true
 serde_json.workspace = true
-tokio.workspace = true
+tokio = { workspace = true, features = ["net"] }
 tokio-util.workspace = true
 uuid.workspace = true

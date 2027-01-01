@@ -109,8 +109,10 @@ export class HitlDecisionCommand {
   approved: boolean = false;
 }
 
-export class ToolErrorPayload {
-  error: string = '';
+export class ToolResultPayload {
+  path?: string;
+  mime?: string;
+  error?: string;
 }
 
 export class HostToolResultCommand {
@@ -118,7 +120,7 @@ export class HostToolResultCommand {
   session_id: string = '';
   call_id: string = '';
   ok: boolean = false;
-  payload: ToolErrorPayload = new ToolErrorPayload();
+  payload: ToolResultPayload = new ToolResultPayload();
 }
 
 interface UserPayload {

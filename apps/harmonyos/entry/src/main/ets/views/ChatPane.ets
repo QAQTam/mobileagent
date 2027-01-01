@@ -284,7 +284,7 @@ export struct ChatPane {
         .width('100%')
         .margin({ top: 6 })
         .wordBreak(WordBreak.BREAK_ALL)
-      Button('Mark unsupported')
+      Button('Cancel tool')
         .height(32)
         .margin({ top: 8 })
         .backgroundColor($r('app.color.text_secondary'))

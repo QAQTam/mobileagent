@@ -23,6 +23,8 @@ dependencies = [
  "agent-proto",
  "agent-store",
  "agent-tools",
+ "base64",
+ "serde",
  "serde_json",
  "tokio",
  "tokio-util",
