@@ -200,9 +200,6 @@ export class AgentViewModel {
       } else {
         this.status = `${pong.code ?? 'query_failed'}: ${pong.message ?? ''}`;
       }
-      if (this.keyStored && this.apiKey.length === 0) {
-        this.status = `${this.status}; saved key could not be unlocked; enter it again`;
-      }
       if (this.selectedId.length > 0) {
         this.reloadEvents();
       }
@@ -320,9 +317,6 @@ export class AgentViewModel {
     this.apiKey = settings.apiKey;
     this.keyStored = settings.keyStored || settings.apiKey.length > 0;
     this.apiKeyDraft = '';
-    if (settings.keyStored && settings.apiKey.length === 0) {
-      this.status = 'saved key could not be unlocked; enter it again';
-    }
   }
 
   private providerOrNull(): ProviderJson | null {

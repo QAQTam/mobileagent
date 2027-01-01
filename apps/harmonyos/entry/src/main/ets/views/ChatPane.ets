@@ -6,7 +6,34 @@ import { APP_FONT, CODE_FONT } from '../common/Fonts';
 
 @Component
 export struct ChatPane {
-  @ObjectLink vm: AgentViewModel;
+  @ObjectLink @Watch('onTranscriptChanged') vm: AgentViewModel;
+  private scroller: Scroller = new Scroller();
+  /** 自动追底开关：用户上滑离开底部即暂停，回到底部恢复。 */
+  private followBottom: boolean = true;
+  /** 追底节流：列表内容频繁增高时合并滚动请求。 */
+  private stickPending: boolean = false;
+  /** 上一次 onScrollIndex 的 end，用于判断滚动方向。 */
+  private lastEndIndex: number = 0;
+
+  /**
+   * 内容增长（新消息/流式 delta/列表高度变化）且处于跟随态时贴底。
+   * 同帧多次触发合并为一次 scrollEdge，避免与列表布局竞争。
+   */
+  private onTranscriptChanged(): void {
+    if (!this.followBottom) {
+      return;
+    }
+    if (this.stickPending) {
+      return;
+    }
+    this.stickPending = true;
+    setTimeout(() => {
+      this.stickPending = false;
+      if (this.followBottom) {
+        this.scroller.scrollEdge(Edge.Bottom);
+      }
+    }, 32);
+  }
 
   build() {
     Column() {
@@ -66,7 +93,7 @@ export struct ChatPane {
 
   @Builder
   transcript() {
-    List({ space: 12 }) {
+    List({ scroller: this.scroller, space: 12 }) {
       ForEach(this.vm.lines, (item: ChatLine) => {
         ListItem() {
           this.transcriptLine(item)
@@ -80,6 +107,17 @@ export struct ChatPane {
     .width('100%')
     .padding({ left: 16, right: 16, bottom: 8 })
     .alignListItem(ListItemAlign.Start)
+    .onScrollIndex((start: number, end: number) => {
+      const total = this.vm.lines.length + 1;
+      const atBottom = end >= total - 1;
+      const scrollingUp = end < this.lastEndIndex;
+      this.lastEndIndex = end;
+      if (atBottom) {
+        this.followBottom = true;
+      } else if (scrollingUp) {
+        this.followBottom = false;
+      }
+    })
   }
 
   @Builder
@@ -311,7 +349,7 @@ struct StreamingTurn {
   private controller: MarkdownController = new MarkdownController({ typingSpeed: 25 });
   private engine: BaseEngine = new BaseEngine();
   private ready: boolean = false;
-  private sent: number = 0;
+  private started: boolean = false;
 
   build() {
     Column() {
@@ -356,24 +394,24 @@ struct StreamingTurn {
     .alignItems(HorizontalAlign.Start)
   }
 
-  /**
-   * 流式增量驱动：ready 前到达的 delta 由 sent 账本在就绪时一次性补推；
-   * ready 后每个 delta 走 Append。首次推送必须以 Begin 开始。
-   */
   private onLiveTextChanged(): void {
     if (this.ready) {
       this.pushLiveText();
     }
   }
 
+  /**
+   * 流式驱动：typing.update 的 Begin/Append 语义是"传入完整累积文本"，
+   * 引擎按已显示 offset 续打（embed.ets: offset = min(content.length, target.length)）。
+   * 因此这里每次都推全量 liveText，首轮 Begin 重置，后续 Append 续打。
+   */
   private pushLiveText(): void {
     const full = this.vm.liveText;
-    if (full.length <= this.sent) {
+    if (full.length === 0) {
       return;
     }
-    const delta = full.substring(this.sent);
-    this.controller.typing.update(delta, this.sent === 0 ? ETypingMode.Begin : ETypingMode.Append);
-    this.sent = full.length;
+    this.controller.typing.update(full, this.started ? ETypingMode.Append : ETypingMode.Begin);
+    this.started = true;
   }
 }
 

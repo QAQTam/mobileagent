@@ -13,6 +13,7 @@
 **/.cxx/
 **/node_modules/
 /.mobileagent-dev/
+/tmp-probe/
 
 # Signing material and secrets. Never commit these.
 .certs/
